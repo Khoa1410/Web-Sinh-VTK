@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18352c">
+  <meta name="description" content="Khái niệm, cơ chế, ứng dụng của phiên mã ngược và bảng so sánh với phiên mã.">
+  <title>Phiên mã ngược · Sinh học VTK</title>
+  <link rel="stylesheet" href="../src/styles/base.css">
+  <link rel="stylesheet" href="../src/styles/article.css">
+  <script type="module" src="../src/library/search-target.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
+
+  <header class="site-header article-header">
+    <div class="container article-header-inner">
+      <a href="../index.html" class="site-logo" aria-label="Trang chủ">
+        <img src="../images/logo.svg" width="48" height="48" alt="">
+      </a>
+      <nav class="article-nav" aria-label="Điều hướng chính">
+        <a href="../index.html#chu-de" class="article-back">Về các chủ đề</a>
+        <a href="../index.html#tim-kiem" class="header-button">
+          <span class="search-icon" aria-hidden="true"></span>
+          <span>Tìm kiếm</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="article-document" id="noi-dung" tabindex="-1">
+    <article aria-labelledby="article-title">
+      <header>
+        <h1 id="article-title">PHIÊN MÃ NGƯỢC</h1>
+      </header>
+
+      <nav class="article-toc" aria-labelledby="toc-title">
+        <h2 id="toc-title">Mục lục</h2>
+        <ol>
+          <li><a href="#khai-niem-va-thanh-phan">Khái niệm và các thành phần tham gia</a></li>
+          <li><a href="#co-che-va-dac-diem">Cơ chế và đặc điểm của phiên mã ngược</a></li>
+          <li><a href="#ung-dung-thuc-tien">Ứng dụng thực tiễn</a></li>
+          <li><a href="#phan-biet">Phân biệt phiên mã và phiên mã ngược</a></li>
+        </ol>
+      </nav>
+
+      <section aria-labelledby="khai-niem-va-thanh-phan">
+        <h2 id="khai-niem-va-thanh-phan">1. Khái niệm và các thành phần tham gia</h2>
+
+        <h3>a. Khái niệm</h3>
+        <ul>
+          <li>Phiên mã ngược (Reverse Transcription) là quá trình tổng hợp DNA dựa trên mạch khuôn RNA dưới sự xúc tác của enzyme phiên mã ngược (Reverse Transcriptase).</li>
+          <li>
+            Đây là quá trình chuyển thông tin di truyền theo chiều ngược với phiên mã thông thường:
+            <ul>
+              <li>Phiên mã: DNA → RNA.</li>
+              <li>Phiên mã ngược: RNA → DNA.</li>
+            </ul>
+          </li>
+        </ul>
+
+        <h3>b. Các thành phần tham gia</h3>
+        <ul>
+          <li><strong>RNA:</strong> Làm khuôn để tổng hợp DNA.</li>
+          <li><strong>Enzyme phiên mã ngược:</strong> Xúc tác quá trình tổng hợp DNA từ RNA.</li>
+          <li><strong>Nucleotide:</strong> Nguyên liệu để tạo nên mạch DNA mới.</li>
+          <li><strong>Đoạn mồi (Primer):</strong> Cung cấp vị trí bắt đầu tổng hợp DNA.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="co-che-va-dac-diem">
+        <h2 id="co-che-va-dac-diem">2. Cơ chế và đặc điểm của phiên mã ngược</h2>
+
+        <h3>a. Cơ chế</h3>
+        <p>Quá trình phiên mã ngược diễn ra qua các bước:</p>
+        <ol>
+          <li>RNA đóng vai trò làm khuôn.</li>
+          <li>Enzyme phiên mã ngược tổng hợp một mạch DNA bổ sung với RNA.</li>
+          <li>Mạch RNA được loại bỏ.</li>
+          <li>Một mạch DNA thứ hai được tổng hợp, tạo thành DNA sợi kép (cDNA).</li>
+        </ol>
+
+        <h3>b. Quá trình xảy ra trong tự nhiên</h3>
+        <ul>
+          <li>Thường gặp ở một số virus có vật chất di truyền là RNA, đặc biệt là retrovirus.</li>
+          <li>Sau khi xâm nhập tế bào chủ, virus sử dụng enzyme phiên mã ngược để chuyển RNA thành DNA.</li>
+          <li>DNA được tạo ra có thể tích hợp vào DNA của tế bào chủ.</li>
+        </ul>
+
+        <h3>c. Vai trò của enzyme telomerase</h3>
+        <ul>
+          <li>Trong tế bào nhân thực, enzyme telomerase sử dụng một đoạn RNA làm khuôn để tổng hợp DNA bổ sung vào đầu mút nhiễm sắc thể (NST).</li>
+          <li>Nhờ đó, telomerase giúp duy trì chiều dài telomere, hạn chế sự ngắn đi của nhiễm sắc thể qua các lần nhân đôi DNA.</li>
+        </ul>
+
+        <h3>d. Đặc điểm và ý nghĩa</h3>
+        <ul>
+          <li>Tổng hợp DNA từ khuôn RNA.</li>
+          <li>Cần enzyme phiên mã ngược.</li>
+          <li>Có thể tạo ra DNA bổ sung (cDNA).</li>
+          <li>Xuất hiện trong vòng đời của một số virus, đặc biệt là retrovirus.</li>
+          <li>Cho thấy thông tin di truyền không phải lúc nào cũng chỉ truyền theo chiều DNA → RNA.</li>
+          <li>Có vai trò quan trọng trong nghiên cứu sinh học phân tử và công nghệ gene.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="ung-dung-thuc-tien">
+        <h2 id="ung-dung-thuc-tien">3. Ứng dụng thực tiễn</h2>
+
+        <h3>a. Trong công nghệ gene</h3>
+        <ul>
+          <li>Sử dụng enzyme phiên mã ngược để tổng hợp DNA từ mRNA trưởng thành.</li>
+          <li>DNA được tạo ra gọi là <a class="article-crosslink" href="y-nghia-phien-ma-nguoc.html#y-nghia-cua-cdna">DNA bổ sung (cDNA)</a>, thường không chứa intron.</li>
+          <li>cDNA được sử dụng để chuyển gene của sinh vật nhân thực vào tế bào vi khuẩn phục vụ nghiên cứu và sản xuất protein.</li>
+        </ul>
+        <p>Đọc thêm về <a class="article-crosslink" href="cong-nghe-nhan-dong.html#nhan-dong-gene">nhân dòng gene</a> để hiểu cách tạo nhiều bản sao của một đoạn DNA.</p>
+
+        <h3>b. Trong xét nghiệm RT-PCR</h3>
+        <ul>
+          <li>Sử dụng phiên mã ngược để chuyển RNA thành cDNA.</li>
+          <li>Sau đó khuếch đại DNA nhằm phát hiện RNA của tác nhân gây bệnh.</li>
+          <li>Ứng dụng trong xét nghiệm các virus có hệ gene RNA như HIV và SARS-CoV-2.</li>
+        </ul>
+
+        <h3>c. Trong nghiên cứu biểu hiện gene</h3>
+        <ul>
+          <li>Tạo cDNA từ mRNA để nghiên cứu những gene đang được biểu hiện trong tế bào.</li>
+          <li>Giúp xác định hoạt động và mức độ biểu hiện của gene.</li>
+        </ul>
+
+        <h3>d. Trong nghiên cứu virus</h3>
+        <ul>
+          <li>Giúp tìm hiểu vòng đời của retrovirus, điển hình là HIV.</li>
+          <li>Hỗ trợ nghiên cứu và phát triển các phương pháp điều trị bệnh do virus gây ra.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="phan-biet">
+        <h2 id="phan-biet">4. Phân biệt phiên mã và phiên mã ngược</h2>
+        <table class="article-comparison" aria-labelledby="phan-biet">
+          <thead>
+            <tr>
+              <th scope="col">Tiêu chí</th>
+              <th scope="col">Phiên mã</th>
+              <th scope="col">Phiên mã ngược</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Khuôn</th>
+              <td>DNA</td>
+              <td>RNA</td>
+            </tr>
+            <tr>
+              <th scope="row">Sản phẩm</th>
+              <td>RNA</td>
+              <td>DNA</td>
+            </tr>
+            <tr>
+              <th scope="row">Enzyme</th>
+              <td>RNA polymerase</td>
+              <td>Reverse transcriptase</td>
+            </tr>
+            <tr>
+              <th scope="row">Chiều chuyển đổi</th>
+              <td>DNA → RNA</td>
+              <td>RNA → DNA</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="article-sources" aria-labelledby="sources-title">
+        <h2 id="sources-title">Nguồn tham khảo</h2>
+        <ul>
+          <li><a href="https://www.cancer.gov/publications/dictionaries/cancer-terms/def/reverse-transcription" hreflang="en">NCI · Reverse transcription</a></li>
+          <li><a href="https://www.genome.gov/genetics-glossary/Intron" hreflang="en">NHGRI · Intron</a></li>
+          <li><a href="https://www.cancer.gov/publications/dictionaries/cancer-terms/def/telomerase" hreflang="en">NCI · Telomerase</a></li>
+          <li><a href="https://www.cancer.gov/publications/dictionaries/cancer-terms/def/reverse-transcription-polymerase-chain-reaction" hreflang="en">NCI · RT-PCR</a></li>
+        </ul>
+      </section>
+
+      <section class="related-topics" aria-labelledby="related-topics-title">
+        <h2 id="related-topics-title">Chủ đề bạn có thể quan tâm</h2>
+        <div class="related-topics-grid">
+          <a class="related-topic-card" href="cong-nghe-nhan-dong.html">
+            <span class="related-topic-media" aria-hidden="true"></span>
+            <span class="related-topic-title">Công nghệ nhân dòng</span>
+          </a>
+          <a class="related-topic-card" href="y-nghia-phien-ma-nguoc.html">
+            <span class="related-topic-media" aria-hidden="true"></span>
+            <span class="related-topic-title">Ý nghĩa của phiên mã ngược trong công nghệ nhân dòng</span>
+          </a>
+        </div>
+      </section>
+    </article>
+  </main>
+</body>
+</html>

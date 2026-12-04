@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#18352c">
+  <meta name="description" content="Tìm hiểu phiên mã ngược, công nghệ nhân dòng gen và vai trò của cDNA trong sinh học phân tử.">
+  <title>Sinh học VTK · Phiên mã ngược và nhân dòng gen</title>
+  <link rel="stylesheet" href="./src/styles/base.css">
+  <link rel="stylesheet" href="./src/styles/home.css">
+  <link rel="stylesheet" href="./src/styles/support.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body id="trang-chu">
+  <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#trang-chu" class="site-logo" aria-label="Trang chủ">
+        <img src="./images/logo.svg" width="48" height="48" alt="">
+      </a>
+      <nav class="desktop-nav" aria-label="Điều hướng chính">
+        <details class="topic-menu">
+          <summary>Chủ đề</summary>
+          <ul></ul>
+        </details>
+        <a href="#bai-viet">Bài viết</a>
+        <a href="#ho-tro">Hỗ trợ</a>
+        <a href="#gioi-thieu">Giới thiệu</a>
+        <a href="#lien-he">Liên hệ</a>
+      </nav>
+      <a class="header-button header-search" href="#tim-kiem" data-focus-search>
+        <span class="search-icon" aria-hidden="true"></span>
+        <span>Tìm kiếm</span>
+      </a>
+      <details class="mobile-nav">
+        <summary class="header-button"><span class="menu-icon" aria-hidden="true"></span>Menu</summary>
+        <nav aria-label="Điều hướng điện thoại">
+          <details class="topic-menu">
+            <summary>Chủ đề</summary>
+            <ul></ul>
+          </details>
+          <a href="#bai-viet">Bài viết</a>
+          <a href="#ho-tro">Hỗ trợ</a>
+          <a href="#gioi-thieu">Giới thiệu</a>
+          <a href="#lien-he">Liên hệ</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main id="noi-dung" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <p class="eyebrow">Sinh học phân tử</p>
+          <h1 id="hero-title">Phiên mã ngược và nhân dòng gen</h1>
+          <p class="hero-description">Tìm hiểu cách thông tin từ RNA được ghi lại dưới dạng DNA và vì sao bản sao đó hữu ích trong nhân dòng gen.</p>
+          <a class="hero-link" href="#chu-de">Khám phá chủ đề</a>
+        </div>
+        <picture class="hero-media">
+          <source media="(max-width: 48rem)" srcset="./images/hero-small.webp">
+          <img src="./images/hero.webp" width="1200" height="800" alt="" fetchpriority="high">
+        </picture>
+      </div>
+    </section>
+
+    <section class="search-section" id="tim-kiem" aria-labelledby="search-title">
+      <div class="container search-layout">
+        <div>
+          <h2 id="search-title">Bạn muốn tìm hiểu điều gì?</h2>
+          <p>Tìm từ hoặc cụm từ trong nội dung toàn trang web. Bạn có thể gõ không dấu.</p>
+        </div>
+        <form role="search" class="search-form" id="library-search" action="#search-results" aria-labelledby="search-title">
+          <label class="visually-hidden" for="search-query">Từ khóa tìm kiếm</label>
+          <div class="search-field">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input id="search-query" name="q" type="search" placeholder="Ví dụ: phiên mã" autocomplete="off" enterkeyhint="search">
+            <button type="submit">Tìm kiếm</button>
+          </div>
+        </form>
+      </div>
+      <section class="container search-results" id="search-results" aria-labelledby="search-results-title" hidden>
+        <div class="search-results-header">
+          <div>
+            <h3 id="search-results-title" tabindex="-1">Kết quả tìm kiếm</h3>
+            <p id="result-count" role="status" aria-atomic="true"></p>
+          </div>
+          <button class="reset-link" type="button" id="clear-search">Xóa tìm kiếm</button>
+        </div>
+        <nav class="search-pager" id="search-pager" aria-label="Trang kết quả tìm kiếm" hidden>
+          <button class="reset-link" id="search-previous" type="button">Trước</button>
+          <span id="search-page"></span>
+          <button class="reset-link" id="search-next" type="button">Tiếp</button>
+        </nav>
+        <ul class="search-result-list" id="search-result-list"></ul>
+      </section>
+    </section>
+
+    <section class="container topics-section" id="chu-de" aria-labelledby="topics-title">
+      <h2 id="topics-title">Khám phá theo chủ đề</h2>
+      <div class="topic-list" id="topic-list"></div>
+    </section>
+
+    <section class="articles-section" id="bai-viet" aria-labelledby="article-list-title">
+      <div class="container">
+        <h2 class="articles-heading" id="article-list-title">Bài viết</h2>
+        <noscript><p>Bật JavaScript để xem bài viết và sử dụng tìm kiếm.</p></noscript>
+        <div class="article-grid" id="article-list"></div>
+      </div>
+    </section>
+
+    <section id="ho-tro" class="support-section" aria-labelledby="support-title">
+      <div class="container support-layout">
+        <div class="support-intro">
+          <h2 id="support-title">Hỗ trợ</h2>
+          <p>Nhắn để hỏi đáp về phiên mã ngược và công nghệ nhân dòng.</p>
+        </div>
+        <div class="support-chat" id="support-chat" hidden>
+          <div id="support-log" class="support-log" role="log" aria-label="Cuộc trò chuyện" aria-relevant="additions" tabindex="0" hidden></div>
+          <form id="support-form" class="support-form">
+            <label for="support-question">Câu hỏi của bạn</label>
+            <div class="support-compose">
+              <input id="support-question" type="text" placeholder="cDNA là gì?" maxlength="500" required autocomplete="off" enterkeyhint="send">
+              <button type="submit">Gửi</button>
+            </div>
+            <p id="support-status" role="status" aria-atomic="true"></p>
+          </form>
+        </div>
+        <noscript><p>Bật JavaScript trong trình duyệt để sử dụng phần hỏi đáp.</p></noscript>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <section id="gioi-thieu" aria-labelledby="about-title">
+        <h2 id="about-title">Về chúng tôi</h2>
+        <p>Bổ sung sau</p>
+      </section>
+      <section id="lien-he" aria-labelledby="contact-title">
+        <h2 id="contact-title">Liên hệ</h2>
+        <p>Thông tin liên hệ sẽ được cập nhật.</p>
+      </section>
+      <a href="#trang-chu" class="footer-link">Về đầu trang</a>
+    </div>
+  </footer>
+</body>
+</html>
