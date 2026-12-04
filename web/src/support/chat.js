@@ -1,6 +1,7 @@
+import { linkKnowledgeTerms } from '../library/knowledge-links.js';
 import {
-  candidatePassages, collectAnswerContext, expandComparisonFollowUp, findSectionsMentioning, loadPassages,
-  selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion,
+  candidatePassages, collectAnswerContext, findSectionsMentioning, loadPassages, resolveSupportFollowUp,
+  selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion, supportContext,
 } from './knowledge.js';
 import { chooseExcerpts, describeModelError, loadSupportModel } from './model.js';
 
@@ -13,9 +14,10 @@ export function initSupportChat() {
   const status = document.getElementById('support-status');
   const canRunModel = isSecureContext && typeof Worker === 'function' && typeof WebAssembly === 'object';
   let passages = null;
-  let lastAnswer = null;
+  let previous = null;
   let model = null;
   let modelRequested = false;
+  let modelLoading = null;
   const observer = canRunModel && typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((entries) => {
       const mobileLayout = matchMedia('(max-width: 48rem), (pointer: coarse)').matches;
@@ -33,6 +35,7 @@ export function initSupportChat() {
     const body = document.createElement('p');
     body.textContent = text;
     message.append(name, body);
+    if (author !== 'Bạn') linkKnowledgeTerms(body);
     if (sources.length) {
       const list = sources.length > 1 ? document.createElement('ul') : null;
       for (const passage of sources) {
@@ -61,23 +64,36 @@ export function initSupportChat() {
   }
 
   async function findAnswers(question) {
-    const candidates = candidatePassages(question, passages, { allowPartial: Boolean(model) });
-    const direct = selectDirectExcerpt(question, candidates);
-    if (direct) return [direct];
-    if (model) {
+    const exact = candidatePassages(question, passages);
+    const direct = selectDirectExcerpt(question, exact);
+    if (direct) return { answers: [direct] };
+    const fallback = selectKeywordExcerpt(question, exact);
+    const candidates = model || modelLoading ? candidatePassages(question, passages, { allowPartial: true }) : exact;
+
+    if (candidates.length && !fallback && modelLoading && !model) {
+      status.textContent = 'Đang chuẩn bị tra cứu sâu hơn…';
+      let timeout;
       try {
-        return await chooseExcerpts(model, question, candidates);
+        await Promise.race([modelLoading, new Promise(resolve => { timeout = setTimeout(resolve, 6000); })]);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (model && candidates.length) {
+      status.textContent = 'Đang đối chiếu các đoạn trong bài…';
+      try {
+        const answers = await chooseExcerpts(model, question, candidates);
+        if (answers.length) return { answers };
       } catch (error) {
         console.warn('Support lookup could not use the local model', describeModelError(error));
         void model.exit().catch(() => {});
         model = null;
       }
     }
-    const excerpt = selectKeywordExcerpt(question, candidates);
-    return excerpt ? [excerpt] : [];
+    return { answers: fallback ? [fallback] : [], waiting: Boolean(!fallback && candidates.length && modelLoading) };
   }
 
-  async function startInBackground() {
+  function startInBackground() {
     const connection = navigator.connection;
     const limitedConnection = connection?.saveData || connection?.type === 'cellular'
       || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
@@ -87,15 +103,16 @@ export function initSupportChat() {
     const controller = new AbortController();
     const stopDownload = event => { if (!event.persisted) controller.abort(); };
     window.addEventListener('pagehide', stopDownload);
-    try {
-      model = await loadSupportModel(controller.signal);
-    } catch (error) {
+    modelLoading = loadSupportModel(controller.signal).then(loaded => {
+      model = loaded;
+    }).catch(error => {
       if (!controller.signal.aborted) {
         console.warn('Support lookup could not load the local model', describeModelError(error));
       }
-    } finally {
+    }).finally(() => {
+      modelLoading = null;
       window.removeEventListener('pagehide', stopDownload);
-    }
+    });
   }
 
   input.addEventListener('focus', () => { void startInBackground(); });
@@ -110,32 +127,40 @@ export function initSupportChat() {
     status.textContent = 'Đang tìm trong các bài học…';
     try {
       passages ??= await loadPassages();
-      const expanded = expandComparisonFollowUp(question, lastAnswer);
+      const expanded = resolveSupportFollowUp(question, previous, passages);
       const sections = findSectionsMentioning(expanded, passages);
       if (sections) {
-        lastAnswer = null;
         const summary = sections.length ? `Mình tìm thấy ${sections.length} mục có nhắc đến nội dung bạn hỏi.`
           : 'Mình chưa tìm thấy mục nào nhắc đến nội dung bạn hỏi.';
         addMessage('Hỏi đáp', summary, sections);
         return;
       }
-      const questions = splitSupportQuestion(expanded);
       const groups = [];
-      for (const part of questions) groups.push(await findAnswers(part));
-      const selected = questions.length > 1 ? groups.map(group => group[0]).filter(Boolean) : groups[0];
-      const answers = [...new Set(selected)];
-      lastAnswer = answers[0] ?? null;
+      let context = previous;
+      for (const part of splitSupportQuestion(question)) {
+        const resolved = resolveSupportFollowUp(part, context, passages);
+        const { answers, waiting } = await findAnswers(resolved);
+        groups.push({ question: resolved, answers, waiting });
+        if (answers.length) context = supportContext(resolved, answers, passages);
+      }
+      const answers = [...new Map(groups.flatMap(group => group.answers).map(answer => [answer.text, answer])).values()];
+      previous = answers.length ? context : null;
       if (answers.length) {
-        const details = collectAnswerContext(expanded, answers, passages);
+        const seen = new Set(answers.map(answer => answer.text));
+        const details = groups.flatMap(group => collectAnswerContext(group.question, group.answers, passages))
+          .filter(detail => !seen.has(detail.text) && seen.add(detail.text));
         const cited = [...answers, ...details];
         const sources = cited.filter((answer, i) => cited.findIndex(item => item.href === answer.href) === i);
         const body = answers.map(answer => answer.text).join('\n\n');
         const text = details.length ? `${body}\n\nThông tin bổ sung\n${details.map(detail => detail.text).join('\n\n')}` : body;
-        const incomplete = groups.some(group => group.length === 0);
+        const incomplete = groups.some(group => group.answers.length === 0);
         addMessage('Hỏi đáp', incomplete ? `Mình tìm thấy thông tin cho một phần câu hỏi.\n\n${text}` : text, sources);
       } else {
         const related = selectRelatedSection(expanded, passages);
-        addMessage('Hỏi đáp', 'Mình chưa tìm thấy câu trả lời trong các bài học.', related ? [related] : [], true);
+        const message = groups.some(group => group.waiting)
+          ? 'Phần tra cứu sâu hơn vẫn đang tải.'
+          : 'Mình chưa tìm thấy câu trả lời trong các bài học.';
+        addMessage('Hỏi đáp', message, related ? [related] : [], true);
       }
     } catch {
       addMessage('Hỏi đáp', 'Chưa đọc được nội dung bài học. Bạn hãy kiểm tra kết nối rồi gửi lại câu hỏi.');

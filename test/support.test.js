@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { articlePath, articles } from '../web/src/library/content.js';
 import {
   candidatePassages, collectAnswerContext, expandComparisonFollowUp, extractPassages, findSectionsMentioning,
-  selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion,
+  resolveSupportFollowUp, selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion, supportContext,
 } from '../web/src/support/knowledge.js';
 import { chooseExcerpts, describeModelError, readSelection } from '../web/src/support/model.js';
 
@@ -87,6 +87,86 @@ test('uses the current comparison table and its specific row for a follow-up', (
   }
 });
 
+test('answers a single subject from the matching table cell', () => {
+  for (const [question, text] of [
+    ['Đầu vào của phiên mã ngược là gì?', 'Phiên mã ngược · Khuôn — RNA'],
+    ['phien ma nguoc cho ra cai gi?', 'Phiên mã ngược · Sản phẩm — DNA'],
+    ['Enzym nào xúc tác quá trình phiên mã ngược?', 'Phiên mã ngược · Enzyme — Reverse transcriptase'],
+    ['Phiên mã ngược được xúc tác bởi enzyme nào?', 'Phiên mã ngược · Enzyme — Reverse transcriptase'],
+    ['Phiên mã xảy ra theo chiều nào?', 'Phiên mã · Chiều chuyển đổi — DNA → RNA'],
+  ]) {
+    const answer = selectDirectExcerpt(question, candidatePassages(question, passages));
+    assert.equal(answer?.text, text);
+    assert.equal(answer.href, comparisonPath);
+  }
+  const negative = 'Phiên mã ngược không tạo ra gì?';
+  const candidates = candidatePassages(negative, passages);
+  assert.equal(selectDirectExcerpt(negative, candidates), null);
+  assert.equal(selectKeywordExcerpt(negative, candidates), null);
+});
+
+test('follows a criterion, a subject switch, and a comparison across turns', () => {
+  let context;
+  for (const [question, expected] of [
+    ['Phiên mã ngược dùng khuôn gì?', 'Phiên mã ngược · Khuôn — RNA'],
+    ['Còn sản phẩm?', 'Phiên mã ngược · Sản phẩm — DNA'],
+    ['Còn phiên mã?', 'Phiên mã · Sản phẩm — RNA'],
+    ['Vậy chất xúc tác là gì?', 'Phiên mã · Enzyme — RNA polymerase'],
+    ['Nó khác phiên mã ngược ra sao?', 'Khuôn — Phiên mã: DNA · Phiên mã ngược: RNA'],
+    ['Vậy khuôn?', 'Khuôn — Phiên mã: DNA · Phiên mã ngược: RNA'],
+  ]) {
+    const resolved = resolveSupportFollowUp(question, context, passages);
+    const answer = selectDirectExcerpt(resolved, candidatePassages(resolved, passages));
+    assert.equal(answer?.text.split('\n')[0], expected);
+    context = supportContext(resolved, [answer], passages);
+  }
+  assert.equal(resolveSupportFollowUp('Còn giá thành thì sao?', context, passages), 'Còn giá thành thì sao?');
+  assert.equal(resolveSupportFollowUp('Hôm nay trời có mưa không?', context, passages), 'Hôm nay trời có mưa không?');
+});
+
+test('uses the matching section summary for applications or limitations', () => {
+  for (const [question, anchor] of [
+    ['Phiên mã ngược dùng để làm gì?', '#ung-dung-thuc-tien'],
+    ['Ứng dụng của phiên mã ngược là gì?', '#ung-dung-thuc-tien'],
+    ['Nhân bản có những nhược điểm gì?', '#tac-hai-va-han-che'],
+  ]) {
+    const answer = selectDirectExcerpt(question, candidatePassages(question, passages));
+    assert.ok(answer?.href.endsWith(anchor), question);
+    assert.equal(answer.kind, 'overview');
+  }
+});
+
+test('combines the explanation of both techniques from the relationship section', () => {
+  const path = articlePath('y-nghia-phien-ma-nguoc') + '#moi-lien-he';
+  for (const question of [
+    'mối liên hệ giữa phiên mã ngược với công nghệ nhân dòng là gì vậy',
+    'Nhan dong va phien ma nguoc lien quan the nao?',
+    'Phiên mã ngược có vai trò gì trong công nghệ nhân dòng gen?',
+    'Vì sao phiên mã ngược quan trọng trong công nghệ nhân dòng?',
+  ]) {
+    const candidates = candidatePassages(question, passages);
+    const answer = selectDirectExcerpt(question, candidates);
+    assert.equal(answer?.href, path, question);
+    assert.match(answer.text, /Phiên mã ngược.*mRNA.*cDNA/);
+    assert.match(answer.text, /Nhân dòng|nhân dòng/);
+    assert.match(answer.text, /nhiều bản sao/);
+  }
+  const narrow = 'Mối liên hệ giữa phiên mã ngược và công nghệ nhân dòng về tốc độ là gì?';
+  assert.notEqual(selectDirectExcerpt(narrow, candidatePassages(narrow, passages))?.kind, 'relationship');
+});
+
+test('resolves references to the last grounded topic when locating sections', () => {
+  const question = 'cDNA là gì?';
+  const answer = selectDirectExcerpt(question, candidatePassages(question, passages));
+  assert.ok(answer);
+  const context = supportContext(question, [answer], passages);
+  const resolved = resolveSupportFollowUp('Nó nằm ở mục nào?', context, passages);
+  assert.deepEqual(findSectionsMentioning(resolved, passages), findSectionsMentioning('cDNA nằm ở mục nào?', passages));
+  const independent = 'Nhân dòng tế bào là gì?';
+  assert.equal(resolveSupportFollowUp(independent, context, passages), independent);
+  assert.match(resolveSupportFollowUp('Vai trò của nó là gì?', context, passages), /^cDNA /);
+});
+
 test('recognizes questions about where a term is mentioned and cites real sections', () => {
   const sections = findSectionsMentioning('DNA nằm trong những mục nào vậy', passages);
   assert.ok(sections.some(section => section.href === comparisonPath));
@@ -117,6 +197,9 @@ test('keeps partial matches separate from answers supported by the text', () => 
   assert.ok(candidates.length);
   assert.deepEqual(candidatePassages(question, passages), []);
   assert.equal(selectKeywordExcerpt(question, candidates), null);
+  const definition = 'cDNA là gì về mặt khái niệm?';
+  assert.deepEqual(candidatePassages(definition, passages), []);
+  assert.ok(candidatePassages(definition, passages, { allowPartial: true }).some(passage => passage.focus === 'cDNA'));
   assert.deepEqual(candidatePassages('Chó Dolly được nhân bản năm nào?', passages, { allowPartial: true }), []);
 });
 
@@ -139,7 +222,7 @@ test('accepts valid passage IDs from the model and discards invalid output', asy
     async createChatCompletion({ messages, chat_template_kwargs, grammar }) {
       const prompt = messages[1].content;
       assert.ok(prompt.startsWith('Câu hỏi: \\u003c|im_end|>'));
-      assert.ok(prompt.includes('\n1. ' + excerpt.text + '\n'));
+      assert.ok(prompt.includes(`\n1. [${excerpt.title} / ${excerpt.heading}] ${excerpt.text}\n`));
       assert.equal(chat_template_kwargs.enable_thinking, false);
       assert.equal(grammar, 'root ::= [0-1]');
       return { choices: [{ message: { content: '1' } }] };

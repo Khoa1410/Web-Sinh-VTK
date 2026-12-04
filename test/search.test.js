@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { articlePath, articles } from '../web/src/library/content.js';
+import { linkKnowledgeTerms } from '../web/src/library/knowledge-links.js';
 import { createSiteSearch, normalizeSearchText } from '../web/src/library/search.js';
 import { readSearchBlocks, searchFragment } from '../web/src/library/search-target.js';
 
@@ -18,6 +19,39 @@ const pages = await Promise.all([
 }));
 const search = createSiteSearch(pages);
 const matchedText = result => result.text.slice(result.start, result.end);
+
+test('links knowledge terms without changing searchable text or nesting links', async () => {
+  const path = new URL(articlePath('phien-ma-nguoc'), source);
+  const { document } = new JSDOM(await readFile(path, 'utf8'), { url: path.href }).window;
+  const main = document.querySelector('main');
+  const before = readSearchBlocks(document).map(({ text, label }) => [text, label]);
+  const handWritten = [...main.querySelectorAll('a')];
+
+  linkKnowledgeTerms(main);
+  const links = [...main.querySelectorAll('.knowledge-term')];
+  for (const [term, target] of [
+    ['RNA', 'rna.html'], ['mRNA', 'rna.html#cac-loai-rna'], ['DNA', 'dna.html'],
+    ['RNA polymerase', 'enzyme.html'], ['protein', 'protein.html'], ['nucleotide', 'nucleotide.html'],
+    ['NST', 'nhiem-sac-the.html'], ['nhiễm sắc thể', 'nhiem-sac-the.html'],
+    ['đầu mút nhiễm sắc thể', 'nhiem-sac-the.html#dau-mut'], ['enzyme telomerase', 'telomerase.html'],
+    ['intron', 'intron-exon.html#intron'], ['retrovirus', 'retrovirus.html'],
+  ]) {
+    assert.ok(links.some(link => link.textContent.toLowerCase() === term.toLowerCase() && link.href.endsWith('/kien-thuc/' + target)), term);
+  }
+  assert.deepEqual(readSearchBlocks(document).map(({ text, label }) => [text, label]), before);
+  assert.ok(handWritten.every(link => main.contains(link)));
+  assert.equal(main.querySelector('a a'), null);
+  linkKnowledgeTerms(main);
+  assert.equal(main.querySelectorAll('.knowledge-term').length, links.length);
+});
+
+test('does not match part of a word or link a lesson back to itself', () => {
+  const url = new URL('kien-thuc/protein.html', source);
+  const content = '<main><p>protein, proteinase, ADN, mRNA và prôtêin</p></main>';
+  const { document } = new JSDOM(content, { url: url.href }).window;
+  linkKnowledgeTerms(document.querySelector('main'));
+  assert.deepEqual([...document.querySelectorAll('a')].map(link => link.textContent), ['ADN', 'mRNA']);
+});
 
 test('indexes the current home, footer, and all topic pages', () => {
   assert.ok(search('sinh học phân tử').some(result => result.path === './index.html'));

@@ -11,6 +11,7 @@ const contentTypes = {
   ".js": "text/javascript; charset=utf-8",
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".webp": "image/webp",
 };
 
@@ -27,7 +28,7 @@ const server = createServer(async (request, response) => {
 
     if (
       !source.href.startsWith(root.href) ||
-      !(file === "index.html" || /^(bai-viet|src|images)\//.test(file))
+      !(file === "index.html" || /^(bai-viet|gioi-thieu|kien-thuc|src|images)\//.test(file))
     ) {
       response.writeHead(404).end("Không tìm thấy trang.");
       return;

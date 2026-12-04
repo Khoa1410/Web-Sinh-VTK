@@ -1,4 +1,5 @@
 import { articlePath, articles } from './library/content.js';
+import { linkKnowledgeTerms } from './library/knowledge-links.js';
 import { initSiteSearch } from './library/search-ui.js';
 import { renderArticles, renderTopicLinks, renderTopics } from './library/view.js';
 import { initSupportChat } from './support/chat.js';
@@ -6,7 +7,19 @@ import { initSupportChat } from './support/chat.js';
 const searchInput = document.getElementById('search-query');
 renderTopics(document.getElementById('topic-list'), articles);
 renderArticles(document.getElementById('article-list'), articles);
-initSiteSearch(articles.map(({ slug, title }) => ({ path: articlePath(slug), title })));
+linkKnowledgeTerms(document.getElementById('noi-dung'));
+const articlePages = articles.map(({ slug, title }) => ({ path: articlePath(slug), title }));
+const knowledgePages = [
+  ['index', 'Kiến thức'], ['rna', 'RNA'], ['dna', 'DNA'], ['enzyme', 'Enzyme'],
+  ['protein', 'Protein'], ['nucleotide', 'Nucleotide'],
+  ['nhiem-sac-the', 'Nhiễm sắc thể'],
+  ['intron-exon', 'Intron và exon'], ['telomerase', 'Telomerase'], ['retrovirus', 'Retrovirus'],
+].map(([slug, title]) => ({ path: `./kien-thuc/${slug}.html`, title }));
+const aboutPages = Array.from(document.querySelectorAll('#gioi-thieu a[data-search-page]'), link => ({
+  path: link.getAttribute('href'),
+  title: link.textContent.trim(),
+}));
+initSiteSearch([...articlePages, ...knowledgePages, ...aboutPages]);
 
 for (const menu of document.querySelectorAll('.topic-menu')) {
   renderTopicLinks(menu.querySelector('ul'), articles);

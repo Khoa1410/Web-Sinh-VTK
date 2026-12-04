@@ -1,3 +1,5 @@
+import { linkKnowledgeTerms } from './knowledge-links.js';
+
 const textBlock = 'h1,h2,h3,h4,h5,h6,p,li,th,td,figcaption,dt,dd,blockquote';
 const excluded = '[hidden],[aria-hidden="true"],.visually-hidden,form,script,style,noscript,#search-results,#support-chat';
 const targetClass = 'search-hit-target';
@@ -88,4 +90,8 @@ export function initSearchTarget() {
   showTarget();
 }
 
-if (globalThis.document?.querySelector('.article-document')) initSearchTarget();
+const article = globalThis.document?.querySelector('.article-document');
+if (article) {
+  linkKnowledgeTerms(article);
+  initSearchTarget();
+}

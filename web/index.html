@@ -24,6 +24,7 @@
           <summary>Chủ đề</summary>
           <ul></ul>
         </details>
+        <a href="./kien-thuc/index.html">Kiến thức</a>
         <a href="#bai-viet">Bài viết</a>
         <a href="#ho-tro">Hỗ trợ</a>
         <a href="#gioi-thieu">Giới thiệu</a>
@@ -40,6 +41,7 @@
             <summary>Chủ đề</summary>
             <ul></ul>
           </details>
+          <a href="./kien-thuc/index.html">Kiến thức</a>
           <a href="#bai-viet">Bài viết</a>
           <a href="#ho-tro">Hỗ trợ</a>
           <a href="#gioi-thieu">Giới thiệu</a>
@@ -58,10 +60,9 @@
           <p class="hero-description">Tìm hiểu cách thông tin từ RNA được ghi lại dưới dạng DNA và vì sao bản sao đó hữu ích trong nhân dòng gen.</p>
           <a class="hero-link" href="#chu-de">Khám phá chủ đề</a>
         </div>
-        <picture class="hero-media">
-          <source media="(max-width: 48rem)" srcset="./images/hero-small.webp">
-          <img src="./images/hero.webp" width="1200" height="800" alt="" fetchpriority="high">
-        </picture>
+        <div class="hero-media">
+          <img src="./images/hero.png" width="576" height="864" alt="Bông hoa màu hồng nhạt trên nền lá xanh" fetchpriority="high">
+        </div>
       </div>
     </section>
 
@@ -102,6 +103,27 @@
       <div class="topic-list" id="topic-list"></div>
     </section>
 
+    <section class="articles-section knowledge-section" id="kien-thuc" aria-labelledby="knowledge-title">
+      <div class="container">
+        <h2 class="articles-heading" id="knowledge-title">Kiến thức</h2>
+        <div class="article-grid">
+          <a class="article-card" href="./kien-thuc/rna.html">
+            <h3>RNA</h3>
+            <p>RNA tham gia vào việc sử dụng thông tin di truyền. Một dạng quen thuộc là mRNA, mang thông tin để tế bào tổng hợp protein.</p>
+          </a>
+          <a class="article-card" href="./kien-thuc/dna.html">
+            <h3>DNA</h3>
+            <p>DNA lưu trữ thông tin di truyền. Thứ tự các base trong DNA góp phần quy định cách tế bào hoạt động.</p>
+          </a>
+          <a class="article-card" href="./kien-thuc/enzyme.html">
+            <h3>Enzyme</h3>
+            <p>Enzyme là chất xúc tác sinh học. Chúng giúp các phản ứng trong tế bào diễn ra nhanh hơn.</p>
+          </a>
+        </div>
+        <a class="topic-link" href="./kien-thuc/index.html" aria-label="Xem thêm kiến thức">Xem thêm</a>
+      </div>
+    </section>
+
     <section class="articles-section" id="bai-viet" aria-labelledby="article-list-title">
       <div class="container">
         <h2 class="articles-heading" id="article-list-title">Bài viết</h2>
@@ -136,7 +158,8 @@
     <div class="container footer-inner">
       <section id="gioi-thieu" aria-labelledby="about-title">
         <h2 id="about-title">Về chúng tôi</h2>
-        <p>Bổ sung sau</p>
+        <p><a class="footer-link" href="./gioi-thieu/ve-trang-web.html" data-search-page>Về trang web này</a></p>
+        <p><a class="footer-link" href="./gioi-thieu/thanh-vien.html" data-search-page>Về thành viên</a></p>
       </section>
       <section id="lien-he" aria-labelledby="contact-title">
         <h2 id="contact-title">Liên hệ</h2>

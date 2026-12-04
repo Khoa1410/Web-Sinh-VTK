@@ -27,7 +27,7 @@ export function renderTopics(container, articles) {
     link.setAttribute('aria-label', `Xem thêm về ${article.title}`);
     copy.append(
       createElement('h3', 'topic-title', article.title),
-      createElement('p', 'topic-description', article.summary),
+      createElement('p', 'topic-description', article.topicSummary ?? article.summary),
       link,
     );
 

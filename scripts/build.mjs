@@ -6,7 +6,7 @@ const output = new URL("../dist/", import.meta.url);
 
 await mkdir(output, { recursive: true });
 await Promise.all(
-  ["index.html", "bai-viet", "src", "images"].map((name) =>
+  ["index.html", "bai-viet", "gioi-thieu", "kien-thuc", "src", "images"].map((name) =>
     cp(new URL(name, source), new URL(name, output), { recursive: true }),
   ),
 );
