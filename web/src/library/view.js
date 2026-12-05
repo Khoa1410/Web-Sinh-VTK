@@ -22,11 +22,16 @@ export function renderTopics(container, articles) {
   const rows = articles.map(article => {
     const row = createElement('article', 'topic-row');
     const copy = createElement('div', 'topic-copy');
+    const path = articlePath(article.slug);
+    const heading = createElement('h3', 'topic-title');
+    const titleLink = createElement('a', '', article.title);
+    titleLink.href = path;
+    heading.append(titleLink);
     const link = createElement('a', 'topic-link', 'Xem thêm');
-    link.href = articlePath(article.slug);
+    link.href = path;
     link.setAttribute('aria-label', `Xem thêm về ${article.title}`);
     copy.append(
-      createElement('h3', 'topic-title', article.title),
+      heading,
       createElement('p', 'topic-description', article.topicSummary ?? article.summary),
       link,
     );

@@ -70,6 +70,26 @@
 :root[data-reading-font="serif"] { --reading-family: var(--serif); }
 :root[data-reading-font="mono"] { --reading-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; }
 
+@media (prefers-reduced-motion: no-preference) {
+  :root { scroll-behavior: smooth; }
+  @view-transition { navigation: auto; }
+  ::view-transition-group(root) { animation-duration: 210ms; }
+  :root[data-page-direction="forward"] { --page-slide-in: min(7vw, 3rem); }
+  :root[data-page-direction="back"] { --page-slide-in: max(-7vw, -3rem); }
+  :root[data-page-direction]::view-transition-old(root) { animation: page-slide-out 180ms ease-in both; }
+  :root[data-page-direction]::view-transition-new(root) { animation: page-slide-in 210ms ease-out both; }
+  .page-enter[data-page-direction] { overflow-x: clip; }
+  .page-enter main { animation: page-slide-in 210ms ease-out; }
+}
+
+@keyframes page-slide-in {
+  from { opacity: .85; transform: translateX(var(--page-slide-in, 0px)); }
+}
+
+@keyframes page-slide-out {
+  to { opacity: 0; transform: translateX(calc(-1 * var(--page-slide-in, 0px))); }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
