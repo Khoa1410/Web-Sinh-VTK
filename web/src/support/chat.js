@@ -1,7 +1,8 @@
 import { linkKnowledgeTerms } from '../library/knowledge-links.js';
 import {
-  candidatePassages, collectAnswerContext, coversRelationship, extractPassages, findConceptConnection, findRelatedSections, findSectionsMentioning,
-  resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt, selectKeywordExcerpt, splitSupportQuestion, supportContext,
+  candidatePassages, collectAnswerContext, coversRelationship, extractPassages, findConceptConnection, findFunctionalExcerpt,
+  findRelatedSections, findSectionsMentioning, reasoningPassages, resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt,
+  selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from './knowledge.js';
 import { chooseExcerpts, describeModelError, loadSupportModel, maxModelPassages } from './model.js';
 
@@ -17,7 +18,7 @@ function passageText(passage) {
   }
 }
 
-export function initSupportChat(loadStudyPages) {
+export function initSupportChat(loadStudyPages, loadModel = loadSupportModel) {
   const chat = document.getElementById('support-chat');
   const log = document.getElementById('support-log');
   const form = document.getElementById('support-form');
@@ -29,7 +30,8 @@ export function initSupportChat(loadStudyPages) {
   let complete = false;
   let previous = null;
   let model = null;
-  let modelRequested = false;
+  let modelLoading;
+  let pendingAnswer;
   const observer = canRunModel && typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((entries) => {
       const mobileLayout = matchMedia('(max-width: 48rem), (pointer: coarse)').matches;
@@ -63,7 +65,7 @@ export function initSupportChat(loadStudyPages) {
     return list;
   }
 
-  function addMessage(author, content) {
+  function createMessage(author, content) {
     const message = document.createElement('div');
     message.className = 'support-message';
     if (author === 'Bạn') message.classList.add('from-user');
@@ -71,7 +73,7 @@ export function initSupportChat(loadStudyPages) {
     name.className = 'support-author';
     name.textContent = author;
     message.append(name, content);
-    appendToLog(message, author === 'Bạn');
+    return message;
   }
 
   function answerContent(answers, details) {
@@ -124,22 +126,23 @@ export function initSupportChat(loadStudyPages) {
       results.append(sourceLink({ href: '#tim-kiem', title: 'Mở tìm kiếm trên trang' }));
     }
     appendToLog(results);
+    return results;
   }
 
   async function findAnswers(question) {
     const exact = candidatePassages(question, passages);
-    const direct = selectDirectExcerpt(question, exact);
-    if (direct) return [direct];
+    const direct = selectDirectExcerpt(question, exact) ?? findFunctionalExcerpt(question, passages);
+    if (direct) return { answers: [direct] };
     const definitions = selectDefinitionComparison(question, passages);
-    if (definitions.length) return definitions;
+    if (definitions.length) return { answers: definitions };
     const connection = findConceptConnection(question, passages);
-    if (connection.length) return connection;
-    const candidates = model ? candidatePassages(question, passages, { allowPartial: true, limit: maxModelPassages, diverse: true }) : [];
-    if (candidates.length) {
+    if (connection.length) return { answers: connection };
+    const candidates = model || modelLoading ? reasoningPassages(question, passages, maxModelPassages) : [];
+    if (model && candidates.length) {
       status.textContent = 'Đang đối chiếu các đoạn trong bài…';
       try {
         const selected = await chooseExcerpts(model, question, candidates);
-        if (selected.length && coversRelationship(question, selected, passages)) return selected;
+        if (selected.length && coversRelationship(question, selected, passages)) return { answers: selected };
       } catch (error) {
         console.warn('Support lookup could not use the local model', describeModelError(error));
         void model.exit().catch(() => {});
@@ -147,27 +150,51 @@ export function initSupportChat(loadStudyPages) {
       }
     }
     const fallback = selectKeywordExcerpt(question, exact);
-    return fallback && coversRelationship(question, [fallback], passages) ? [fallback] : [];
+    if (fallback && coversRelationship(question, [fallback], passages)) return { answers: [fallback] };
+    return { answers: [], waiting: Boolean(modelLoading && candidates.length) };
+  }
+
+  async function retryPendingAnswer() {
+    if (!model || !pendingAnswer || send.disabled) return;
+    const { question, results } = pendingAnswer;
+    pendingAnswer = undefined;
+    send.disabled = true;
+    try {
+      const { answers } = await findAnswers(question);
+      if (answers.length && results.isConnected) {
+        const details = collectAnswerContext(question, answers, passages);
+        const replacement = createMessage('Hỏi đáp', answerContent(answers, details));
+        results.replaceWith(replacement);
+        previous = supportContext(question, answers, passages);
+      }
+    } catch (error) {
+      console.warn('Support lookup could not retry the pending question', error);
+    } finally {
+      send.disabled = false;
+      status.textContent = '';
+    }
   }
 
   function startInBackground() {
     const connection = navigator.connection;
     const limitedConnection = connection?.saveData || connection?.type === 'cellular'
       || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
-    if (!canRunModel || modelRequested || limitedConnection || navigator.onLine === false || document.hidden) return;
-    modelRequested = true;
+    if (!canRunModel || model || modelLoading || limitedConnection || navigator.onLine === false || document.hidden) return;
     observer?.disconnect();
     const controller = new AbortController();
     const stopDownload = event => { if (!event.persisted) controller.abort(); };
     window.addEventListener('pagehide', stopDownload);
-    void loadSupportModel(controller.signal).then(loaded => {
+    modelLoading = loadModel(controller.signal).then(loaded => {
       model = loaded;
     }).catch(error => {
       if (!controller.signal.aborted) {
         console.warn('Support lookup could not load the local model', describeModelError(error));
       }
     }).finally(() => {
+      modelLoading = undefined;
       window.removeEventListener('pagehide', stopDownload);
+      if (model) void retryPendingAnswer();
+      else pendingAnswer = undefined;
     });
   }
 
@@ -176,12 +203,13 @@ export function initSupportChat(loadStudyPages) {
     event.preventDefault();
     const question = input.value.trim();
     if (!question || send.disabled) return;
+    pendingAnswer = undefined;
     void startInBackground();
     send.disabled = true;
     input.value = '';
     const message = document.createElement('p');
     message.textContent = question;
-    addMessage('Bạn', message);
+    appendToLog(createMessage('Bạn', message), true);
     status.textContent = 'Đang tìm trong các bài học…';
     try {
       if (!complete) {
@@ -200,8 +228,8 @@ export function initSupportChat(loadStudyPages) {
       let context = previous;
       for (const part of splitSupportQuestion(question)) {
         const resolved = resolveSupportFollowUp(part, context, passages);
-        const answers = await findAnswers(resolved);
-        groups.push({ question: resolved, answers });
+        const { answers, waiting } = await findAnswers(resolved);
+        groups.push({ question: resolved, answers, waiting });
         if (answers.length) context = supportContext(resolved, answers, passages);
       }
       const answers = [...new Map(groups.flatMap(group => group.answers).map(answer => [answer.text, answer])).values()];
@@ -210,7 +238,7 @@ export function initSupportChat(loadStudyPages) {
         const seen = new Set(answers.map(answer => answer.text));
         const details = groups.flatMap(group => collectAnswerContext(group.question, group.answers, passages))
           .filter(detail => !seen.has(detail.text) && seen.add(detail.text));
-        addMessage('Hỏi đáp', answerContent(answers, details));
+        appendToLog(createMessage('Hỏi đáp', answerContent(answers, details)));
       }
       const unanswered = groups.filter(group => !group.answers.length);
       if (unanswered.length) {
@@ -218,13 +246,15 @@ export function initSupportChat(loadStudyPages) {
         if (!answers.length && unanswered.length === 1 && matches.length) {
           previous = supportContext(unanswered[0].question, [], passages) ?? previous;
         }
-        addSearchResults([...new Map(matches.map(match => [match.sectionHref, match])).values()].slice(0, 3));
+        const results = addSearchResults([...new Map(matches.map(match => [match.sectionHref, match])).values()].slice(0, 3));
+        if (unanswered.length === 1 && unanswered[0].waiting) pendingAnswer = { question: unanswered[0].question, results };
       }
     } catch {
       addSearchResults(findRelatedSections(question, passages));
     } finally {
       send.disabled = false;
       status.textContent = '';
+      void retryPendingAnswer();
     }
   });
 

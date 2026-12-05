@@ -106,6 +106,7 @@ const equivalents = [
   [/\bnhandong (?:o cap do|cap do|o) te bao\b/g, 'nhandong te bao'],
   [/\b(dna bo sung|adn bo sung)\b/g, 'cdna'],
   [/\b(adn|arn|gen)\b/g, word => ({ adn: 'dna', arn: 'rna', gen: 'gene' })[word]],
+  [/\bnst\b/g, 'nhiem sac the'],
   [/\b(phan biet|diem khac biet|diem khac nhau|diem khac|khac biet|khac nhau|khac gi|khac|so sanh|so voi|doi chieu|versus|vs)\b/g, 'sosanh'],
   [/\b(ung dung|ap dung)\b/g, 'ungdung'],
   [/\b(han che|nhuoc diem|bat loi|tac hai)\b/g, 'hanche'],
@@ -531,6 +532,68 @@ export function selectKeywordExcerpt(question, candidates) {
   return first && !query.comparison && !query.partner && !query.asksActor && !query.eventYear && evidenceScore(query, first) >= 4 ? first : null;
 }
 
+const functionWords = 'bao ve|duy tri|xuc tac|van chuyen|luu tru|dong goi|ma hoa';
+const agentSlot = '(?:(?:cai|thu|chat|thanh phan|yeu to|cau truc|phan tu|enzyme) )?(?:gi|ai|nao)';
+const passiveRole = new RegExp(`^(.+?) duoc(?: (?:giup|ho tro))? (${functionWords}) (?:boi|nho) ${agentSlot}$`, 'u');
+const passiveAgentFirst = new RegExp(`^(.+?) duoc ${agentSlot} (?:giup )?(${functionWords})$`, 'u');
+const activeRole = new RegExp(`^${agentSlot} (?:co vai tro |giup |dung de )?(${functionWords}) (.+)$`, 'u');
+
+function readFunctionalQuestion(question) {
+  const normalized = normalizeSearchText(question);
+  if (isExperimentalRequest(normalized)) return null;
+  const wording = normalized.replace(/^(?:cho (?:minh|toi) hoi |cho (?:minh|toi) biet )/u, '').replace(/ (?:vay|nhi|a)$/u, '');
+  const passive = passiveRole.exec(wording) ?? passiveAgentFirst.exec(wording);
+  const active = passive ? null : activeRole.exec(wording);
+  if (!passive && !active) return null;
+  const target = tokenList(passive?.[1] ?? active[2]).join(' ');
+  const action = tokenList(passive?.[2] ?? active[1]).join(' ');
+  return target && action ? { target, action } : null;
+}
+
+export function findFunctionalExcerpt(question, passages) {
+  const role = readFunctionalQuestion(question);
+  if (!role) return null;
+  const { target, action } = role;
+
+  let best = null;
+  let bestScore = 0;
+  for (const passage of passages) {
+    if (!['excerpt', 'definition', 'list'].includes(passage.kind)) continue;
+    for (const sentence of passage.text.split(/\n+|(?<=[.!?])\s+/u)) {
+      if (/\b(?:khong|chua)\b/u.test(normalizeSearchText(sentence))) continue;
+      const text = ` ${tokenList(sentence).join(' ')} `;
+      if (!text.includes(` ${target} `) || !text.includes(` ${action} `)) continue;
+      const direct = text.includes(` ${action} ${target} `);
+      const explicitAgent = text.includes(` ${target} ${action} boi `) || text.includes(` ${target} ${action} nho `);
+      // A sentence must state the function, with the target either next to the verb or with its agent named.
+      if (!direct && !explicitAgent) continue;
+      const score = (direct ? 4 : 2) + (passage.kind === 'list' ? 0 : 1) + 100 / (sentence.length + 100);
+      if (score > bestScore) {
+        best = { ...passage, text: sentence };
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+}
+
+export function reasoningPassages(question, passages, limit) {
+  const ranked = candidatePassages(question, passages, { allowPartial: true, limit, diverse: true });
+  const normalized = normalizeSearchText(question);
+  const query = readQuestion(question);
+  if (isExperimentalRequest(normalized) || /\b(?:dieu tri|thuoc|ung thu|chan doan)\b/u.test(normalized)
+    || query.year || query.eventYear || query.quantity || query.location || query.partner || query.asksActor || query.negated) return ranked;
+
+  const names = namedSubjects(question, passages).map(([key]) => key);
+  if (!names.length) return ranked;
+  const mentionsSubject = passage => {
+    const { phrase, focus } = termsFor(passage);
+    return names.some(name => phrase.includes(` ${name} `) || [...focus].join(' ') === name);
+  };
+  const candidates = [...ranked, ...findRelatedSections(question, passages)].filter(mentionsSubject);
+  return [...new Map(candidates.map(passage => [passage.text, passage])).values()].slice(0, limit);
+}
+
 export function selectDefinitionComparison(question, passages) {
   if (isExperimentalRequest(normalizeSearchText(question))) return [];
   const query = readQuestion(question);
@@ -589,6 +652,11 @@ export function findConceptConnection(question, passages) {
 }
 
 export function coversRelationship(question, answers, passages) {
+  const role = readFunctionalQuestion(question);
+  if (role && !answers.some(answer => {
+    const { phrase } = termsFor(answer);
+    return phrase.includes(` ${role.target} `) && phrase.includes(` ${role.action} `);
+  })) return false;
   const query = readQuestion(question);
   if (!query.words.has('lienhe')) return true;
   const requested = [...query.words].filter(word => !general.has(word));

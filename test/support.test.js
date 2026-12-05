@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { articlePath, createStudyPageLoader } from '../web/src/library/content.js';
+import { initSupportChat } from '../web/src/support/chat.js';
 import {
   candidatePassages, collectAnswerContext, coversRelationship, expandComparisonFollowUp, extractPassages, findConceptConnection,
-  findRelatedSections, findSectionsMentioning,
+  findFunctionalExcerpt, findRelatedSections, findSectionsMentioning, reasoningPassages,
   resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt, selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from '../web/src/support/knowledge.js';
 import { chooseExcerpts, describeModelError, readSelection } from '../web/src/support/model.js';
@@ -26,6 +27,19 @@ const passages = study.pages.flatMap(page => extractPassages(page.document, page
 const comparisonPath = articlePath('phien-ma-nguoc') + '#phan-biet';
 const definitionPath = articlePath('cong-nghe-nhan-dong') + '#nhan-dong-te-bao';
 const historyPath = articlePath('cong-nghe-nhan-dong') + '#khai-niem-va-lich-su';
+const protectionQuestion = 'Đầu mút nhiễm sắc thể được bảo vệ bởi gì?';
+const partialQuestion = 'Phiên mã ngược giúp lưu lại thông tin RNA dưới dạng nào để hình dung?';
+const paraphrasedQuestion = 'Telomerase giữ cho nhiễm sắc thể khỏi hao hụt bằng cách nào?';
+
+function setBrowserGlobals(t, home, globals) {
+  const { document, location, history, DOMParser, NodeFilter } = home.window;
+  for (const [key, value] of Object.entries({ document, window: home.window, location, history, DOMParser, NodeFilter, ...globals })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
+  }
+  t.after(() => home.window.close());
+}
 
 test('cites an original dated passage for questions with and without tone marks', () => {
   for (const question of ['Cừu Dolly được nhân bản năm nào?', 'Cuu Dolly duoc nhan ban nam nao?']) {
@@ -263,18 +277,12 @@ test('shows grounded follow-ups or related links in the homepage without waiting
   const home = new JSDOM(await readFile(new URL('./index.html', source), 'utf8'), { url: 'https://example.test/Web-Sinh-VTK/' });
   const { document, Event } = home.window;
   const requests = [];
-  const globals = { document, window: home.window, location: home.window.location, history: home.window.history,
-    DOMParser: home.window.DOMParser, NodeFilter: home.window.NodeFilter, isSecureContext: false,
+  setBrowserGlobals(t, home, { isSecureContext: false,
     fetch: async path => {
       requests.push(path);
       return new Response(await readFile(new URL(path, source), 'utf8'));
-    } };
-  for (const [key, value] of Object.entries(globals)) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
-  }
-  t.after(() => home.window.close());
+    },
+  });
   await import('../web/src/main.js');
 
   const form = document.getElementById('support-form');
@@ -292,6 +300,9 @@ test('shows grounded follow-ups or related links in the homepage without waiting
   assert.match(first.textContent, /Telomerase là enzyme/);
   const followUp = await ask('Nó giúp gì?');
   assert.match(followUp.querySelector('.support-source').href, /\/Web-Sinh-VTK\/kien-thuc\/telomerase\.html#vai-tro$/u);
+  const protection = await ask(protectionQuestion);
+  assert.match(protection.textContent, /Telomere giúp bảo vệ đầu mút/u);
+  assert.match(protection.querySelector('.support-citation').href, /\/kien-thuc\/telomerase\.html#telomere$/u);
   const related = await ask('Telomerase được phát hiện năm nào?');
   assert(related.matches('.support-results'));
   assert.match(related.querySelector('a').href, /\/Web-Sinh-VTK\/kien-thuc\/telomerase\.html#/u);
@@ -332,8 +343,60 @@ test('shows grounded follow-ups or related links in the homepage without waiting
   assert.equal(requests.filter(path => path === './kien-thuc/telomerase.html').length, 1);
 });
 
+test('matches functional questions in either direction and distinguishes nearby concepts', () => {
+  for (const question of [protectionQuestion, 'Đầu mút NST được cái gì bảo vệ?',
+    'Cấu trúc nào giúp bảo vệ đầu mút của nhiễm sắc thể?', 'dau mut nhiem sac the duoc bao ve boi gi']) {
+    const answer = findFunctionalExcerpt(question, passages);
+    assert.match(answer?.text, /^Telomere giúp bảo vệ đầu mút/u, question);
+    assert.equal(answer.href, './kien-thuc/telomerase.html#telomere');
+  }
+  const storage = findFunctionalExcerpt('Phân tử nào lưu trữ thông tin di truyền?', passages);
+  assert.match(storage?.text, /^DNA, /u);
+  assert.equal(findFunctionalExcerpt('Đầu mút nhiễm sắc thể được vận chuyển bởi gì?', passages), null);
+  assert.equal(findFunctionalExcerpt('Cái gì không bảo vệ đầu mút nhiễm sắc thể?', passages), null);
+});
+
+test('retries an unanswered question after loading and replaces the related links with cited evidence', async (t) => {
+  const home = new JSDOM(await readFile(new URL('./index.html', source), 'utf8'), {
+    url: 'https://example.test/Web-Sinh-VTK/', pretendToBeVisual: true,
+  });
+  const { document, Event } = home.window;
+  setBrowserGlobals(t, home, { isSecureContext: true, Worker: class {} });
+  let finishLoading;
+  const ready = new Promise(resolve => { finishLoading = resolve; });
+  initSupportChat(async () => study, () => ready);
+
+  const form = document.getElementById('support-form');
+  const input = document.getElementById('support-question');
+  const send = form.querySelector('button');
+  const log = document.getElementById('support-log');
+  input.value = paraphrasedQuestion;
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  for (let i = 0; send.disabled && i < 100; i++) await delay(10);
+  assert.equal(send.disabled, false);
+  assert(log.lastElementChild.matches('.support-results'));
+
+  let calls = 0;
+  finishLoading({
+    async createChatCompletion({ messages, chat_template_kwargs }) {
+      calls++;
+      assert.equal(chat_template_kwargs.enable_thinking, true);
+      assert.match(messages[1].content, /Telomerase là enzyme giúp duy trì/u);
+      return { choices: [{ message: { content: '1' } }] };
+    },
+    async exit() {},
+  });
+  for (let i = 0; !log.querySelector('.support-citation') && i < 100; i++) await delay(10);
+  assert.equal(calls, 1);
+  assert.equal(log.querySelectorAll('.support-message.from-user').length, 1);
+  assert.equal(log.querySelector('.support-results'), null);
+  assert(log.querySelector('.support-citation'));
+  assert.match(log.lastElementChild.textContent, /Telomerase là enzyme giúp duy trì/u);
+  assert.equal(send.disabled, false);
+});
+
 test('keeps partial matches separate from answers supported by the text', () => {
-  const question = 'Phiên mã ngược giúp lưu lại thông tin RNA dưới dạng nào để hình dung?';
+  const question = partialQuestion;
   const candidates = candidatePassages(question, passages, { allowPartial: true });
   assert.ok(candidates.length);
   assert.deepEqual(candidatePassages(question, passages), []);
@@ -342,6 +405,10 @@ test('keeps partial matches separate from answers supported by the text', () => 
   assert.deepEqual(candidatePassages(definition, passages), []);
   assert.ok(candidatePassages(definition, passages, { allowPartial: true }).some(passage => passage.focus === 'cDNA'));
   assert.deepEqual(candidatePassages('Chó Dolly được nhân bản năm nào?', passages, { allowPartial: true }), []);
+  assert.deepEqual(reasoningPassages('Chó Dolly được nhân bản năm nào?', passages, 9), []);
+  assert.deepEqual(candidatePassages(paraphrasedQuestion, passages, { allowPartial: true }), []);
+  const supplemental = reasoningPassages(paraphrasedQuestion, passages, 9);
+  assert.equal(supplemental[0]?.href, './kien-thuc/telomerase.html#noi-dung');
 });
 
 test('uses both cited lessons to connect concepts and keeps unsupported facets as search results', () => {
