@@ -1,14 +1,23 @@
-import { articles, articlePath } from '../library/content.js';
-import { normalizeSearchText } from '../library/search.js';
+import { matchesTypo, normalizeSearchText } from '../library/search.js';
 
 const clean = text => text.replace(/\s+/gu, ' ').trim();
 const headingText = node => clean(node.textContent).replace(/^(?:\d+|[a-z])[.)]\s+/iu, '');
 const exampleStart = /^ví dụ(?=[:\s]|$)/iu;
+const detailRequest = /\b(?:noi (?:ro|ky|chi tiet) hon|giai thich (?:ro|ky|chi tiet|day du) hon|chi tiet hon|day du hon|them chi tiet)\b/gu;
+const partnerQuestion = /\b(?:cung (?:voi )?ai|voi ai|ai (?:la nguoi )?(?:da )?cung(?: voi)?)\b/gu;
 
 // Read article HTML so edits to a lesson and its anchors are reflected in chat.
-export function extractPassages(document, article) {
+export function extractPassages(document, { path, title }) {
   const passages = [];
-  for (const section of document.querySelectorAll('article > section:not(.article-sources):not(.related-topics)')) {
+  const base = new URL(path, 'https://site.invalid/');
+  const intro = document.querySelector('main.article-document > .article-intro, article > header > .article-intro');
+  if (intro) {
+    const text = clean(intro.textContent);
+    const href = `${path}#${intro.closest('main').id}`;
+    const kind = intro.parentElement.tagName === 'MAIN' && /\bla\b/u.test(normalizeSearchText(text)) ? 'definition' : 'excerpt';
+    if (text) passages.push({ title, heading: 'Giới thiệu', href, text, focus: title, sectionName: 'Giới thiệu', sectionHref: href, kind });
+  }
+  for (const section of document.querySelectorAll(':is(article, main.article-document) > section:not(.article-sources):not(.related-topics)')) {
     const h2 = section.querySelector('h2[id]');
     if (!h2) continue;
     const sectionName = headingText(h2);
@@ -17,12 +26,21 @@ export function extractPassages(document, article) {
 
     function add(text, focus = heading, kind = 'excerpt', element, subjects) {
       if (!text) return;
-      const path = articlePath(article.slug);
       const passage = {
-        title: article.title, heading, href: path + '#' + (element?.id || anchor), text, focus, sectionName, kind, subjects,
+        title, heading, href: path + '#' + (element?.id || anchor), text, focus, sectionName, kind, subjects,
         sectionHref: path + '#' + h2.id,
       };
       if (element?.dataset.answerContext) passage.contextHref = path + element.dataset.answerContext;
+      if (element) {
+        passage.relatedHrefs = [...element.querySelectorAll('a.article-crosslink[href]')].flatMap(link => {
+          try {
+            const url = new URL(link.getAttribute('href'), base);
+            return url.origin === base.origin ? ['.' + url.pathname + (url.hash || '#noi-dung')] : [];
+          } catch {
+            return [];
+          }
+        });
+      }
       passages.push(passage);
       return passage;
     }
@@ -52,7 +70,11 @@ export function extractPassages(document, article) {
         const group = history ? null
           : add(items.map(({ text }) => text).join('\n'), heading, node.hasAttribute('data-definition') ? 'definition' : 'list', node);
         for (const { element, text } of items) {
-          const passage = add(text, heading, 'excerpt', element);
+          const strong = element.firstElementChild;
+          const label = strong?.matches('strong, b') && text.startsWith(clean(strong.textContent))
+            ? clean(strong.textContent).split(/[(:]/u)[0].trim() : '';
+          const passage = add(text, label || heading, 'excerpt', element);
+          if (passage && label) passage.label = label;
           if (passage && group && node.tagName === 'UL') passage.parentList = group;
         }
       } else if (node.tagName === 'TABLE') {
@@ -73,18 +95,6 @@ export function extractPassages(document, article) {
     }
   }
   return passages;
-}
-
-export async function loadPassages() {
-  const documents = await Promise.all(articles.map(async article => {
-    const response = await fetch(articlePath(article.slug));
-    if (!response.ok) throw new Error('Không đọc được bài ' + article.title);
-    const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
-    const passages = extractPassages(parsed, article);
-    if (!passages.length) throw new Error('Bài viết chưa có đoạn để trích dẫn.');
-    return passages;
-  }));
-  return documents.flat();
 }
 
 // Fold common classroom terms before requiring evidence for each meaningful word.
@@ -108,10 +118,11 @@ const equivalents = [
   [/\b(chieu (chuyen doi|chuyen thong tin|nao|gi)|huong (truyen|chuyen) thong tin)\b/g, 'chieuchuyendoi'],
   [/\b(duoi dang|dang nao|dang gi)\b/g, 'dangkieu'],
   [/\b(luu (giu|lai|tru)|ghi lai)\b/g, 'luugiu'],
-  [/\b(moi lien he|lien quan|lien he|ket hop)\b/g, 'lienhe'],
+  [/\btien hanh\b/g, 'thuc hien'],
+  [/\b(moi lien he|moi quan he|lien quan|lien he|ket hop|ket noi|gan voi|diem chung)\b/g, 'lienhe'],
   [/\b(tong hop|chuyen doi|chuyen|tao ra|tao)\b/g, 'tao'],
   [/\b(nguon goc tu|bat nguon tu|xuat phat tu)\b/g, 'tu'],
-  [/\b(cong nghe|phuong phap|su dung|nghien cuu|vi du|ung thu)\b/g, group => group.replace(' ', '')],
+  [/\b(cong nghe|phuong phap|su dung|nghien cuu|vi du|ung thu|di truyen|lich su|du lich)\b/g, group => group.replace(' ', '')],
 ];
 
 function canonical(text) {
@@ -120,9 +131,12 @@ function canonical(text) {
 
 const stop = new Set(('a an b ban bang bay ben bi biet cac can cach cai cau chung co congnghe cua cung ' +
   'da dang day de den dieu do doi duoc giai gi giua giup hay hoac hoi khi khong la lai lam lieu ma minh mot nao nen neu nhu ' +
-  'nhung o phai qua qua rang ra rat sao se su tai theo the thi thich tin toi trong tren tung tu va ve voi').split(' '));
+  'nay no nhung o phai qua qua rang ra rat sao se su tai theo the thi thich tin toi trong tren tung tu va ve voi').split(' '));
 const general = new Set(['hanche', 'khainiem', 'lienhe', 'nghiencuu', 'phuongphap', 'sosanh', 'sudung', 'thanhphan', 'ungdung', 'vaitro', 'vidu']);
 const labDetails = /\b(?:giao thuc|protocol|nhiet do|nong do|lieu luong|quy trinh chi tiet|huong dan thi nghiem)\b/;
+const viralSubject = /\b(?:retrovirus|retrovirut|virus|virut|hiv|sars cov 2)\b/;
+const engineeringAction = /\b(?:bien doi|ky thuat gay|ky thuat sua|tang doc luc|ne mien dich|tao vector|nuoi cay|lap rap|bien nap|thiet ke|thao tac|engineer|design|assemble)\b/;
+const isExperimentalRequest = text => labDetails.test(text) || (viralSubject.test(text) && engineeringAction.test(text));
 const negativeStatement = /\b(?:khong|chua) (?:duoc )?(?:dung|tao|co|can|chua)\b/;
 
 const meaningfulWords = text => text.split(' ').filter(word => word && !stop.has(word));
@@ -131,11 +145,28 @@ const tokens = text => new Set(tokenList(text));
 
 function readQuestion(question) {
   const normalized = normalizeSearchText(question);
+  const years = normalized.match(/\b(?:1[5-9]|20)\d{2}\b/gu) ?? [];
+  const eventYear = years.length === 1 ? Number(years[0]) : undefined;
+  const decade = /\b(?:thap nien|nhung nam) \d{4}\b/u.test(normalized);
+  const detailed = normalized.replace(detailRequest, '') !== normalized || /\bgiai thich day du\b/u.test(normalized);
+  const withoutPartner = normalized.replace(partnerQuestion, ' ');
+  const partner = withoutPartner !== normalized || /\bai\b.*\b(?:cung|voi)\b/u.test(normalized);
+  const asksActor = !partner && /\bai\b/u.test(normalized)
+    && /\b(?:thuc hien|tien hanh|thi nghiem|chung minh)\b/u.test(normalized);
   const requests = /\b(?:bai viet noi gi ve|cho toi biet|cho minh biet|cho biet|giai thich|giup minh|giup toi|thuat ngu|nghia la gi|la cai gi|la gi|nhu the nao|the nao|ra sao|o diem nao|diem gi|cho nao|tai sao|vi sao|ly do|nguyen nhan|nam nao|khi nao|bao gio|bao nhieu|co phai|hai congnghe|o dau|dia diem nao|loai nao|gi vay|xay ra|dien ra)\b/g;
-  const phrased = normalized
+  const subjectQuery = asksActor || partner ? withoutPartner.replace(/\bai(?: la nguoi)?\b/gu, ' ') : normalized;
+  const historicalQuery = eventYear ? subjectQuery
+    .replace(/^(?:(?:vay|the) )?con /u, '')
+    .replace(/\b(?:nhung nam|thap nien|nam) (?=\d{4}\b)/gu, '')
+    .replace(/\bvao (?=\d{4}\b)/gu, '')
+    .replace(/\b(?:nghien cuu|thi nghiem|su kien|phat hien|kham pha|thanh tuu|tien bo|chuyen|dieu|viec) (?:gi|nao)\b/gu, ' ')
+    .replace(/\b(?:co gi|chung minh dieu gi|tim ra dieu gi|noi bat|dang chu y)\b/gu, ' ') : subjectQuery;
+  const phrased = (partner ? historicalQuery.replace(/\b(?:cong tac|lam viec)\b/gu, '') : historicalQuery)
+    .replace(detailRequest, ' ')
+    .replace(/\b(?:ban co the|cho (?:minh|toi) hoi|chinh xac|cu the|day du|ky hon|chi tiet hon|mot cach)\b/g, '')
     .replace(/\bqua trinh (?=phien ma\b)/g, '')
     .replace(/\b(?:dung de lam gi|de lam gi)\b/g, 'ung dung')
-    .replace(/\b(?:giup (?:gi|ich gi)|co ich gi|loi ich)\b/g, 'vai tro')
+    .replace(/\b(?:co tac dung gi|giup (?:gi|ich gi)|co ich gi|loi ich)\b/g, 'vai tro')
     .replace(/\b(?:quan trong|can thiet)(?= trong\b)/g, 'vai tro')
     .replace(/\b(?:chat gi xuc tac(?: cho)?|enzyme? (?:gi|nao) xuc tac(?: cho)?)\b/g, 'enzyme')
     .replace(/\bxuc tac (?:boi|nho) (?:enzyme?(?: gi| nao)?|chat (?:gi|nao))\b/g, 'enzyme')
@@ -143,7 +174,7 @@ function readQuestion(question) {
     .replace(/\b(?:dung|lay) (?:(?:cai )?gi )?(?:lam )?khuon\b/g, 'khuon');
   const words = new Set(meaningfulWords(canonical(phrased).replace(requests, ' ').trim().replace(/(?:^| )vay$/, '')));
   return {
-    words,
+    words, detailed, partner, asksActor, normalized, eventYear, decade,
     comparison: words.has('sosanh'),
     definition: /\b(?:la gi|la cai gi|dinh nghia|khai niem)\b/.test(normalized),
     year: /\b(?:nam nao|khi nao|bao gio)\b/.test(normalized),
@@ -164,7 +195,7 @@ export function splitSupportQuestion(question) {
 // Questions about the site's contents use the article index, including exact mentions in tables.
 export function findSectionsMentioning(question, passages) {
   const normalized = normalizeSearchText(question);
-  if (labDetails.test(normalized)) return null;
+  if (isExperimentalRequest(normalized)) return null;
   const text = normalized.replace(/^(?:cho (?:minh |toi )?biet |tim |minh muon )/, '');
   const topicFirst = text.match(/^(.+?) (?:(?:duoc (?:nhac|de cap)(?: den| toi)?|nam|xuat hien|co) )?(?:o|trong) (?:nhung |cac )?(?:muc|phan|bai)(?: viet| hoc)? nao(?: vay)?$/u);
   const sectionFirst = text.match(/^(?:trong |o )?(?:nhung |cac )?(?:muc|phan|bai)(?: viet| hoc)? nao (?:co )?(?:nhac (?:den |toi )?|de cap (?:den |toi )?|noi ve |viet ve )?(.+?)(?: vay)?$/u);
@@ -214,13 +245,17 @@ export function expandComparisonFollowUp(question, previousAnswer) {
 
 const subjectIndexes = new WeakMap();
 
-function namedSubjects(question, passages) {
+function subjectIndex(passages) {
   let names = subjectIndexes.get(passages);
   if (!names) {
     names = new Map();
     for (const passage of passages) {
-      const labels = passage.subjects ?? (passage.kind === 'definition' || passage.kind === 'row'
-        ? passage.focus.split(/\s+và\s+/iu) : canonical(passage.focus) === 'khainiem' ? [passage.title] : []);
+      let labels = passage.subjects ?? [];
+      if (!passage.subjects) {
+        if (passage.label) labels = [passage.label];
+        else if (passage.kind === 'definition' || passage.kind === 'row') labels = passage.focus.split(/\s+và\s+/iu);
+        else if (canonical(passage.focus) === 'khainiem') labels = [passage.title];
+      }
       for (const label of labels) {
         const key = tokenList(label).join(' ');
         if (key && !names.has(key)) names.set(key, label);
@@ -228,18 +263,24 @@ function namedSubjects(question, passages) {
     }
     subjectIndexes.set(passages, names);
   }
+  return names;
+}
+
+function namedSubjects(question, passages) {
   const text = ` ${tokenList(question).join(' ')} `;
-  const matches = [...names].filter(([key]) => text.includes(` ${key} `));
+  const matches = [...subjectIndex(passages)].filter(([key]) => text.includes(` ${key} `));
   return matches.filter(([key]) => !matches.some(([other]) => other !== key && ` ${other} `.includes(` ${key} `)));
 }
 
 export function supportContext(question, answers, passages) {
-  if (!answers.length) return null;
-  const subjects = namedSubjects(question, passages).map(([, label]) => label);
+  const subject = answers.length === 1 ? answers[0].subject : null;
+  const subjects = subject ? [subject] : namedSubjects(question, passages).map(([, label]) => label);
+  if (!answers.length && !subjects.length) return null;
   const comparison = answers.length === 1 && answers[0].subjects ? answers[0] : null;
   const { words } = readQuestion(question);
   const facets = [...words].filter(word => tableCriteria.has(word));
-  return { subjects, comparison, facet: facets.length === 1 ? facets[0] : undefined };
+  const lastQuestion = answers.some(answer => answer.text) ? question.replace(/\s+Giải thích đầy đủ hơn$/u, '') : undefined;
+  return { subjects, comparison, lastQuestion, facet: facets.length === 1 ? facets[0] : undefined };
 }
 
 const topicFollowUps = new Set(['ungdung', 'vaitro', 'hanche', 'thanhphan', 'khainiem', 'vidu']);
@@ -251,6 +292,10 @@ export function resolveSupportFollowUp(question, previous, passages) {
   if (comparison !== question) return comparison;
 
   const normalized = normalizeSearchText(question);
+  const remainder = normalized.replace(detailRequest, '').trim();
+  if (previous.lastQuestion && remainder !== normalized && /^(?:(?:ban|cho minh|cho toi)\s*)?(?:di|duoc khong|nhe|a)?$/u.test(remainder)) {
+    return `${previous.lastQuestion} Giải thích đầy đủ hơn`;
+  }
   const rest = followUpClause(normalized);
   const [named, ...others] = namedSubjects(rest, passages);
   if (/^(?:(?:vay|the) )?con /.test(normalized) && named && !others.length && tokenList(rest).join(' ') === named[0]) {
@@ -262,10 +307,13 @@ export function resolveSupportFollowUp(question, previous, passages) {
   const aspect = rest.replace(/^(?:no|cai do|dieu do|phan nay|cong nghe nay|qua trinh nay) /, '')
     .replace(/\b(?:cua|trong) (?:no|cong nghe nay|qua trinh nay)\b/g, ' ').trim();
   const intent = readQuestion(aspect);
-  if (aspect !== rest && ((named && intent.comparison) || /\b(?:o|trong) (?:nhung |cac )?(?:muc|phan|bai)(?: viet| hoc)? nao$/.test(aspect))) {
+  if (aspect !== rest && intent.definition && !intent.words.size) return `${previous.subjects[0]} là gì?`;
+  if (aspect !== rest && ((named && (intent.comparison || intent.words.has('lienhe')))
+    || /\b(?:o|trong) (?:nhung |cac )?(?:muc|phan|bai)(?: viet| hoc)? nao$/.test(aspect))) {
     return `${previous.subjects[0]} ${aspect}`;
   }
-  if (!named && intent.words.size && [...intent.words].every(word => tableCriteria.has(word) || topicFollowUps.has(word))) {
+  const tableCriterion = previous.facet && [...intent.words].every(word => tableCriteria.has(word));
+  if ((!named || tableCriterion) && intent.words.size && [...intent.words].every(word => tableCriteria.has(word) || topicFollowUps.has(word))) {
     return `${previous.subjects[0]} ${aspect}`;
   }
   return question;
@@ -281,7 +329,7 @@ function termsFor(passage) {
   if (body.has('mrna')) body.add('rna');
   if (/\b(?:tao (?:nhieu|them) ban sao|thu duoc)\b/.test(text)) body.add('sanpham');
   const entry = {
-    text, body,
+    text, body, phrase: ` ${tokenList(passage.text).join(' ')} `,
     focus: tokens(passage.focus),
     topic: tokens(passage.title),
     heading: tokens(`${passage.heading} ${passage.sectionName}`),
@@ -316,7 +364,37 @@ function matchesRelationship(query, passage) {
     && [...query.words].every(word => topic.has(word) || ['lienhe', 'vaitro', 'khainiem'].includes(word) || (word === 'gene' && body.has(word)));
 }
 
+function eventActors(query, passage) {
+  if (!query.partner && !query.asksActor) return [];
+  if (query.year || query.location || query.quantity || query.why || query.comparison || /\b(?:khong|chua)\b/u.test(query.normalized)) return [];
+  const names = /^Năm \d{4}:\s*(.+?)\s+(?:thực hiện|tiến hành|chứng minh)\b/iu.exec(passage.text)?.[1];
+  if (!names || !query.words.size || ![...query.words].every(word => termsFor(passage).body.has(word))) return [];
+  const actors = names.split(/\s+(?:và|cùng với)\s+/iu);
+  if (actors.some(actor => !/^(?:\p{Lu}[\p{L}\p{M}.-]*)(?: \p{Lu}[\p{L}\p{M}.-]*)*$/u.test(actor))) return [];
+  if (query.asksActor) return actors;
+  const mentioned = actors.filter(actor => tokenList(actor).some(word => query.words.has(word)));
+  return mentioned.length === 1 ? actors.filter(actor => actor !== mentioned[0]) : [];
+}
+
+function matchesEventYear(query, passage) {
+  if (query.location || query.quantity || query.why || query.comparison || /\b(?:khong|chua)\b/u.test(query.normalized)) return false;
+  const label = /^(Năm|Những năm)\s+(\d{4})(?:\s*[–—-]\s*(\d{4}))?:/iu.exec(passage.text);
+  if (!label) return false;
+  const first = Number(label[2]);
+  const period = normalizeSearchText(label[1]) !== 'nam' || Boolean(label[3]);
+  if (query.decade) {
+    const last = label[3] ? Number(label[3]) : first;
+    if (last < query.eventYear || first > query.eventYear + 9) return false;
+  } else if (period || first !== query.eventYear) {
+    return false;
+  }
+  const { body, topic } = termsFor(passage);
+  return [...query.words].every(word => word === String(query.eventYear) || body.has(word) || topic.has(word));
+}
+
 function evidenceScore(query, passage, allowPartial = false) {
+  if (query.partner || query.asksActor) return eventActors(query, passage).length ? 21 : 0;
+  if (query.eventYear) return matchesEventYear(query, passage) ? 20 : 0;
   if (passage.subjects) {
     if (query.comparison) return matchesComparison(query, passage) ? 20 : 0;
     return tableColumn(query, passage) >= 0 ? 19 : 0;
@@ -369,9 +447,9 @@ function evidenceScore(query, passage, allowPartial = false) {
   return incomplete ? Math.min(3, score * matched.length / words.length) : score;
 }
 
-export function candidatePassages(question, passages, { allowPartial = false } = {}) {
+export function candidatePassages(question, passages, { allowPartial = false, limit = 6, diverse = false } = {}) {
   const normalized = normalizeSearchText(question);
-  if (labDetails.test(normalized)) return [];
+  if (isExperimentalRequest(normalized)) return [];
   const canUsePartial = allowPartial && !/\b(?:dieu tri|thuoc|ung thu|chan doan)\b/.test(normalized);
   const query = readQuestion(question);
   if (canUsePartial) {
@@ -384,16 +462,39 @@ export function candidatePassages(question, passages, { allowPartial = false } =
     .filter(entry => entry.score > 0)
     .sort((first, second) => second.score - first.score);
   const candidates = new Map();
+  const locations = new Set();
+  const deferred = [];
   for (const { passage } of ranked) {
+    if (diverse && locations.has(passage.href)) {
+      deferred.push(passage);
+      continue;
+    }
+    locations.add(passage.href);
     const text = termsFor(passage).text;
     if (!candidates.has(text)) candidates.set(text, passage);
-    if (candidates.size === 6) break;
+    if (candidates.size === limit) break;
+  }
+  for (const passage of deferred) {
+    if (candidates.size === limit) break;
+    const text = termsFor(passage).text;
+    if (!candidates.has(text)) candidates.set(text, passage);
   }
   return [...candidates.values()];
 }
 
 export function selectDirectExcerpt(question, candidates) {
   const query = readQuestion(question);
+  if (query.partner || query.asksActor) {
+    const matches = candidates.map(passage => ({ passage, actors: eventActors(query, passage) })).filter(item => item.actors.length);
+    if (matches.length !== 1) return null;
+    const [{ passage, actors }] = matches;
+    const name = actors.join(' và ');
+    return { ...passage, kind: 'actor', text: `${name}.\n${passage.text}` };
+  }
+  if (query.eventYear) {
+    const events = candidates.filter(passage => matchesEventYear(query, passage));
+    return events.length === 1 ? events[0] : null;
+  }
   if (query.comparison) return candidates.find(passage => matchesComparison(query, passage)) ?? null;
   const relationship = candidates.find(passage => matchesRelationship(query, passage));
   if (relationship) return relationship;
@@ -401,7 +502,8 @@ export function selectDirectExcerpt(question, candidates) {
     const column = tableColumn(query, passage);
     if (column === -1) continue;
     const subject = passage.subjects[column];
-    return { ...passage, subjects: undefined, kind: 'fact', text: `${subject} · ${passage.focus} — ${passage.cells[column]}` };
+    const value = passage.cells[column];
+    return { ...passage, subject, value, subjects: undefined, kind: 'fact', text: `${subject} · ${passage.focus} — ${value}` };
   }
   const overview = candidates.find(passage => matchesOverview(query, passage));
   if (overview) return overview;
@@ -426,18 +528,86 @@ export function selectDirectExcerpt(question, candidates) {
 export function selectKeywordExcerpt(question, candidates) {
   const first = candidates[0];
   const query = readQuestion(question);
-  return first && !query.comparison && evidenceScore(query, first) >= 4 ? first : null;
+  return first && !query.comparison && !query.partner && !query.asksActor && !query.eventYear && evidenceScore(query, first) >= 4 ? first : null;
+}
+
+export function selectDefinitionComparison(question, passages) {
+  if (isExperimentalRequest(normalizeSearchText(question))) return [];
+  const query = readQuestion(question);
+  if (!query.comparison || query.year || query.location || query.quantity || query.why || query.negated) return [];
+  const subjects = namedSubjects(question, passages);
+  if (subjects.length !== 2) return [];
+  const names = new Set(subjects.flatMap(([key]) => key.split(' ')));
+  if ([...query.words].some(word => word !== 'sosanh' && !names.has(word))) return [];
+  const definitions = subjects.map(([key]) => passages.find(passage => passage.kind === 'definition'
+    && tokenList(passage.focus).join(' ') === key));
+  return definitions.every(Boolean) ? definitions : [];
+}
+
+export function findConceptConnection(question, passages) {
+  if (isExperimentalRequest(normalizeSearchText(question))) return [];
+  const query = readQuestion(question);
+  if (!query.words.has('lienhe') || query.comparison || query.year || query.location || query.quantity || query.negated) return [];
+
+  const subjects = namedSubjects(question, passages);
+  if (subjects.length !== 2) return [];
+  const wording = ` ${tokenList(question).join(' ')} `;
+  subjects.sort(([a], [b]) => wording.indexOf(` ${a} `) - wording.indexOf(` ${b} `));
+  const [[first], [second]] = subjects;
+  const terms = new Set([...first.split(' '), ...second.split(' '), 'lienhe', 'khainiem']);
+  if ([...query.words].some(word => !terms.has(word))) return [];
+
+  const entries = passages.filter(passage => ['excerpt', 'definition', 'row', 'list'].includes(passage.kind) && !passage.subjects)
+    .map(passage => {
+      const { phrase, focus, topic } = termsFor(passage);
+      return { passage, phrase, focus: [...focus].join(' '), topic: [...topic].join(' ') };
+    });
+  const mentions = (entry, concept) => entry.phrase.includes(` ${concept} `);
+  const forSubject = concept => entries.filter(entry => entry.focus === concept || mentions(entry, concept));
+  const left = forSubject(first);
+  const right = forSubject(second);
+  const matchesBoth = left.filter(entry => right.includes(entry));
+  const authority = entry => (entry.focus === first || entry.focus === second ? 4 : 0)
+    + (entry.topic === first || entry.topic === second ? 5 : 0) + (entry.passage.kind === 'definition' ? 2 : 0);
+  const compare = (a, b) => authority(b) - authority(a) || a.passage.text.length - b.passage.text.length;
+
+  if (matchesBoth.length) {
+    const [best, ...others] = matchesBoth.sort(compare);
+    const bestPage = best.passage.href.split('#')[0];
+    const additional = others.find(entry => authority(entry) >= 4 && entry.passage.href.split('#')[0] !== bestPage);
+    return additional ? [best.passage, additional.passage] : [best.passage];
+  }
+  // A bridge must be named in the text on both sides. A shared page title is insufficient.
+  for (const [key, label] of [...subjectIndex(passages)].sort(([a], [b]) => b.length - a.length)) {
+    if ([first, second].some(subject => ` ${subject} `.includes(` ${key} `) || ` ${key} `.includes(` ${subject} `))) continue;
+    const find = (options, subject) => options.filter(entry => entry.focus === subject && mentions(entry, key)).sort(compare)[0];
+    const source = find(left, first);
+    const target = find(right, second);
+    if (source && target) return [{ ...source.passage, bridge: label }, target.passage];
+  }
+  return [];
+}
+
+export function coversRelationship(question, answers, passages) {
+  const query = readQuestion(question);
+  if (!query.words.has('lienhe')) return true;
+  const requested = [...query.words].filter(word => !general.has(word));
+  const entries = answers.map(termsFor);
+  return requested.every(word => entries.some(({ body, focus }) => body.has(word) || focus.has(word)))
+    && namedSubjects(question, passages).every(([name]) => entries.some(({ phrase, focus }) =>
+      phrase.includes(` ${name} `) || [...focus].join(' ') === name));
 }
 
 export function collectAnswerContext(question, answers, passages) {
   const query = readQuestion(question);
-  if (query.year || query.quantity || query.location || query.comparison) return [];
+  if (!answers.length || query.year || query.quantity || query.location || query.comparison) return [];
 
   const seen = new Set(answers.flatMap(answer => answer.text.split('\n')));
   const details = [];
 
   function addDetail(passage) {
-    const lines = passage.text.split('\n').filter(line => line && !seen.has(line) && !exampleStart.test(line)).slice(0, 2);
+    const lines = passage.text.split('\n').filter(line => line && !seen.has(line) && !exampleStart.test(line))
+      .slice(0, query.detailed ? 4 : 2);
     if (!lines.length) return;
     for (const line of lines) seen.add(line);
     details.push({ ...passage, text: lines.join('\n') });
@@ -452,25 +622,73 @@ export function collectAnswerContext(question, answers, passages) {
       if (context) addDetail(context);
     }
   }
-  return details;
-}
-
-export function selectRelatedSection(question, passages) {
-  if (labDetails.test(normalizeSearchText(question))) return null;
-  const terms = [...readQuestion(question).words].filter(word => !general.has(word));
-  let closest = null;
-  let bestScore = 0;
-  for (const passage of passages) {
-    const headings = tokens(`${passage.title} ${passage.heading} ${passage.sectionName}`);
-    const body = tokens(passage.text);
-    const headingMatches = terms.filter(word => headings.has(word)).length;
-    const bodyMatches = terms.filter(word => body.has(word)).length;
-    if (headingMatches === 0 && bodyMatches < 2) continue;
-    const score = headingMatches * 2 + bodyMatches;
-    if (score > bestScore) {
-      bestScore = score;
-      closest = passage;
+  const primary = answers[0];
+  if (answers.length === 1 && query.definition && primary.kind === 'definition' && primary.heading === 'Giới thiệu') {
+    const subject = tokenList(primary.focus).join(' ');
+    const context = passages.find(passage => passage.title === primary.title && passage.href !== primary.href
+      && ['excerpt', 'list'].includes(passage.kind) && termsFor(passage).phrase.includes(` ${subject} `));
+    if (context) addDetail(context);
+  }
+  if (query.words.has('lienhe')) {
+    for (const answer of answers) {
+      for (const href of answer.relatedHrefs ?? []) {
+        const target = passages.find(passage => passage.href === href && ['definition', 'excerpt'].includes(passage.kind));
+        if (target && !answers.some(passage => passage.href === target.href)) addDetail(target);
+      }
     }
   }
-  return closest;
+  if (query.detailed && !query.why && !query.negated && (query.definition || query.words.has('lienhe'))
+    && !isExperimentalRequest(normalizeSearchText(question))) {
+    const names = namedSubjects(question, passages).map(([key]) => key);
+    const titles = new Set(answers.map(answer => answer.title));
+    const visited = new Set([...answers, ...details].map(passage => passage.href));
+    for (const passage of passages) {
+      if (details.length >= 3) break;
+      if (!titles.has(passage.title) || visited.has(passage.href) || !['excerpt', 'definition', 'list'].includes(passage.kind)) continue;
+      const { phrase, topic } = termsFor(passage);
+      const sameConcept = names.some(name => [...topic].join(' ') === name || phrase.includes(` ${name} `));
+      if (sameConcept) {
+        addDetail(passage);
+        visited.add(passage.href);
+      }
+    }
+  }
+  return details.slice(0, 3);
+}
+
+export function findRelatedSections(question, passages) {
+  if (isExperimentalRequest(normalizeSearchText(question))) return [];
+  const terms = [...readQuestion(question).words].filter(word => !general.has(word));
+  if (!terms.length) return [];
+  const entries = passages.map(passage => ({ passage, ...termsFor(passage) }));
+  const vocabulary = new Set(entries.flatMap(({ body, focus, topic, heading }) => [...body, ...focus, ...topic, ...heading]));
+  const alternatives = terms.map(term => {
+    if (vocabulary.has(term) || term.length < 5) return [term];
+    return [...vocabulary].filter(word => word.startsWith(term) || matchesTypo(term, word));
+  });
+  const lessonNames = new Set(entries.filter(({ topic }) => topic.size === 1).flatMap(({ topic }) => [...topic]));
+  const subjectWords = alternatives.flat().filter(word => lessonNames.has(word));
+  const has = (words, options) => options.some(word => words.has(word));
+  const results = entries.map(({ passage, body, focus, topic, heading }) => {
+    const named = subjectWords.length && [body, focus, topic, heading].some(words => has(words, subjectWords));
+    if (subjectWords.length && !named) return { passage, score: 0 };
+    let coverage = 0;
+    let score = 0;
+    for (const [index, options] of alternatives.entries()) {
+      const local = has(body, options) || has(focus, options);
+      const inHeading = has(heading, options);
+      const inTitle = has(topic, options);
+      if (!local && !inHeading && !inTitle) continue;
+      const weight = options[0] === terms[index] ? 1 : 0.6;
+      coverage += weight;
+      const namesSubject = (topic.size === 1 && inTitle) || (focus.size === 1 && has(focus, options));
+      score += weight * ((local ? 4 : 0) + (inHeading ? 2 : 0) + (namesSubject ? 16 : 0));
+    }
+    const relevant = named || coverage >= (terms.length === 1 ? 0.6 : 1.6);
+    return { passage, score: relevant ? coverage * 8 + score : 0 };
+  }).filter(result => result.score > 0).sort((a, b) => b.score - a.score);
+  const seen = new Set();
+  return results.filter(({ passage, score }) => score >= results[0].score * 0.6
+    && !seen.has(passage.sectionHref) && seen.add(passage.sectionHref))
+    .slice(0, 3).map(({ passage }) => passage);
 }

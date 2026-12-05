@@ -1,3 +1,4 @@
+import { readPage } from './content.js';
 import { createSiteSearch } from './search.js';
 import { initSearchTarget, readSearchBlocks, searchFragment } from './search-target.js';
 
@@ -28,7 +29,7 @@ function createResult({ path, title, label, text, block, start, end }) {
   return item;
 }
 
-export function initSiteSearch(pages) {
+export function initSiteSearch(loadStudyPages, aboutPages) {
   const input = document.getElementById('search-query');
   const panel = document.getElementById('search-results');
   const heading = document.getElementById('search-results-title');
@@ -47,16 +48,13 @@ export function initSiteSearch(pages) {
   let request = 0;
 
   async function loadSearch() {
-    const fetched = await Promise.allSettled(pages.map(async page => {
-      const response = await fetch(page.path);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const blocks = readSearchBlocks(doc);
-      if (!blocks.length) throw new Error('Page has no searchable content');
-      return { ...page, blocks };
-    }));
-    const loaded = fetched.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-    return { search: createSiteSearch([home, ...loaded]), complete: loaded.length === pages.length };
+    const [study, about] = await Promise.all([loadStudyPages(), Promise.allSettled(aboutPages.map(readPage))]);
+    const pages = [...study.pages, ...about.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])];
+    if (study.directory) pages.push(study.directory);
+    const loaded = pages.map(({ path, title, document }) => ({ path, title, blocks: readSearchBlocks(document) }))
+      .filter(page => page.blocks.length);
+    return { search: createSiteSearch([home, ...loaded]), complete: study.complete
+      && about.every(result => result.status === 'fulfilled') && loaded.length === pages.length };
   }
 
   function renderResults() {

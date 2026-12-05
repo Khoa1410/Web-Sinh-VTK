@@ -1,11 +1,23 @@
 import { linkKnowledgeTerms } from '../library/knowledge-links.js';
 import {
-  candidatePassages, collectAnswerContext, findSectionsMentioning, loadPassages, resolveSupportFollowUp,
-  selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion, supportContext,
+  candidatePassages, collectAnswerContext, coversRelationship, extractPassages, findConceptConnection, findRelatedSections, findSectionsMentioning,
+  resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt, selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from './knowledge.js';
-import { chooseExcerpts, describeModelError, loadSupportModel } from './model.js';
+import { chooseExcerpts, describeModelError, loadSupportModel, maxModelPassages } from './model.js';
 
-export function initSupportChat() {
+function passageText(passage) {
+  if (passage.kind !== 'fact') return passage.text;
+  const { subject, value } = passage;
+  switch (passage.focus) {
+    case 'Khuôn': return `${subject} dùng ${value} làm khuôn.`;
+    case 'Sản phẩm': return `${subject} tạo ra ${value}.`;
+    case 'Enzyme': return `Enzyme xúc tác quá trình ${subject.toLowerCase()} là ${value}.`;
+    case 'Chiều chuyển đổi': return `${subject} chuyển thông tin theo chiều ${value}.`;
+    default: return passage.text;
+  }
+}
+
+export function initSupportChat(loadStudyPages) {
   const chat = document.getElementById('support-chat');
   const log = document.getElementById('support-log');
   const form = document.getElementById('support-form');
@@ -13,11 +25,11 @@ export function initSupportChat() {
   const send = form.querySelector('button');
   const status = document.getElementById('support-status');
   const canRunModel = isSecureContext && typeof Worker === 'function' && typeof WebAssembly === 'object';
-  let passages = null;
+  let passages = [];
+  let complete = false;
   let previous = null;
   let model = null;
   let modelRequested = false;
-  let modelLoading = null;
   const observer = canRunModel && typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((entries) => {
       const mobileLayout = matchMedia('(max-width: 48rem), (pointer: coarse)').matches;
@@ -25,72 +37,117 @@ export function initSupportChat() {
     }, { rootMargin: '120px' })
     : null;
 
-  function addMessage(author, text, sources = [], related = false) {
+  function appendToLog(element, scroll = false) {
+    const nearBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 24;
+    log.hidden = false;
+    log.append(element);
+    if (nearBottom || scroll) log.scrollTop = element.offsetTop;
+  }
+
+  function sourceLink({ href, title, heading }) {
+    const link = document.createElement('a');
+    link.className = 'support-source';
+    link.href = href;
+    link.textContent = [title, heading].filter(Boolean).join(' · ');
+    return link;
+  }
+
+  function sourceList(sources) {
+    const list = document.createElement('ul');
+    list.className = 'support-sources';
+    for (const source of sources) {
+      const item = document.createElement('li');
+      item.append(sourceLink(source));
+      list.append(item);
+    }
+    return list;
+  }
+
+  function addMessage(author, content) {
     const message = document.createElement('div');
     message.className = 'support-message';
     if (author === 'Bạn') message.classList.add('from-user');
     const name = document.createElement('p');
     name.className = 'support-author';
     name.textContent = author;
-    const body = document.createElement('p');
-    body.textContent = text;
-    message.append(name, body);
-    if (author !== 'Bạn') linkKnowledgeTerms(body);
-    if (sources.length) {
-      const list = sources.length > 1 ? document.createElement('ul') : null;
-      for (const passage of sources) {
-        const source = document.createElement('a');
-        source.className = 'support-source';
-        source.href = passage.href;
-        const label = `${passage.title} · ${passage.heading}`;
-        source.textContent = list ? label : `${related ? 'Mục liên quan trong bài' : 'Đọc trong bài'} ${label}`;
-        if (list) {
-          const item = document.createElement('li');
-          item.append(source);
-          list.append(item);
-        } else {
-          message.append(source);
-        }
+    message.append(name, content);
+    appendToLog(message, author === 'Bạn');
+  }
+
+  function answerContent(answers, details) {
+    const fragment = document.createDocumentFragment();
+    const sources = new Map();
+    function appendPassage(passage) {
+      if (passage.bridge) {
+        const summary = document.createElement('p');
+        summary.className = 'support-answer-part';
+        summary.textContent = `${passage.bridge} là khái niệm nối hai ý dưới đây.`;
+        linkKnowledgeTerms(summary);
+        fragment.append(summary);
       }
-      if (list) {
-        list.className = 'support-sources';
-        message.append(list);
-      }
+      if (!sources.has(passage.href)) sources.set(passage.href, sources.size + 1);
+      const index = sources.get(passage.href);
+      const part = document.createElement('p');
+      part.className = 'support-answer-part';
+      part.textContent = passageText(passage);
+      linkKnowledgeTerms(part);
+      const citation = document.createElement('a');
+      citation.className = 'support-source support-citation';
+      citation.href = passage.href;
+      citation.textContent = `[${index}]`;
+      citation.setAttribute('aria-label', `Nguồn ${index} · ${passage.title} · ${passage.heading}`);
+      citation.title = `${passage.title} · ${passage.heading}`;
+      part.append(' ', citation);
+      fragment.append(part);
     }
-    const nearBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 24;
-    log.hidden = false;
-    log.append(message);
-    if (nearBottom || author === 'Bạn') log.scrollTop = message.offsetTop;
+
+    answers.forEach(appendPassage);
+    if (details.length) {
+      const heading = document.createElement('p');
+      heading.className = 'support-answer-detail';
+      heading.textContent = 'Thông tin bổ sung';
+      fragment.append(heading);
+      details.forEach(appendPassage);
+    }
+    return fragment;
+  }
+
+  function addSearchResults(sources) {
+    const results = document.createElement('div');
+    results.className = 'support-results';
+    if (sources.length) {
+      const label = document.createElement('p');
+      label.className = 'support-author';
+      label.textContent = 'Kết quả liên quan';
+      results.append(label, sourceList(sources));
+    } else {
+      results.append(sourceLink({ href: '#tim-kiem', title: 'Mở tìm kiếm trên trang' }));
+    }
+    appendToLog(results);
   }
 
   async function findAnswers(question) {
     const exact = candidatePassages(question, passages);
     const direct = selectDirectExcerpt(question, exact);
-    if (direct) return { answers: [direct] };
-    const fallback = selectKeywordExcerpt(question, exact);
-    const candidates = model || modelLoading ? candidatePassages(question, passages, { allowPartial: true }) : exact;
-
-    if (candidates.length && !fallback && modelLoading && !model) {
-      status.textContent = 'Đang chuẩn bị tra cứu sâu hơn…';
-      let timeout;
-      try {
-        await Promise.race([modelLoading, new Promise(resolve => { timeout = setTimeout(resolve, 6000); })]);
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
-    if (model && candidates.length) {
+    if (direct) return [direct];
+    const definitions = selectDefinitionComparison(question, passages);
+    if (definitions.length) return definitions;
+    const connection = findConceptConnection(question, passages);
+    if (connection.length) return connection;
+    const candidates = model ? candidatePassages(question, passages, { allowPartial: true, limit: maxModelPassages, diverse: true }) : [];
+    if (candidates.length) {
       status.textContent = 'Đang đối chiếu các đoạn trong bài…';
       try {
-        const answers = await chooseExcerpts(model, question, candidates);
-        if (answers.length) return { answers };
+        const selected = await chooseExcerpts(model, question, candidates);
+        if (selected.length && coversRelationship(question, selected, passages)) return selected;
       } catch (error) {
         console.warn('Support lookup could not use the local model', describeModelError(error));
         void model.exit().catch(() => {});
         model = null;
       }
     }
-    return { answers: fallback ? [fallback] : [], waiting: Boolean(!fallback && candidates.length && modelLoading) };
+    const fallback = selectKeywordExcerpt(question, exact);
+    return fallback && coversRelationship(question, [fallback], passages) ? [fallback] : [];
   }
 
   function startInBackground() {
@@ -103,14 +160,13 @@ export function initSupportChat() {
     const controller = new AbortController();
     const stopDownload = event => { if (!event.persisted) controller.abort(); };
     window.addEventListener('pagehide', stopDownload);
-    modelLoading = loadSupportModel(controller.signal).then(loaded => {
+    void loadSupportModel(controller.signal).then(loaded => {
       model = loaded;
     }).catch(error => {
       if (!controller.signal.aborted) {
         console.warn('Support lookup could not load the local model', describeModelError(error));
       }
     }).finally(() => {
-      modelLoading = null;
       window.removeEventListener('pagehide', stopDownload);
     });
   }
@@ -123,47 +179,49 @@ export function initSupportChat() {
     void startInBackground();
     send.disabled = true;
     input.value = '';
-    addMessage('Bạn', question);
+    const message = document.createElement('p');
+    message.textContent = question;
+    addMessage('Bạn', message);
     status.textContent = 'Đang tìm trong các bài học…';
     try {
-      passages ??= await loadPassages();
+      if (!complete) {
+        const study = await loadStudyPages();
+        passages = study.pages.flatMap(page => extractPassages(page.document, page));
+        complete = study.complete;
+      }
       const expanded = resolveSupportFollowUp(question, previous, passages);
       const sections = findSectionsMentioning(expanded, passages);
       if (sections) {
-        const summary = sections.length ? `Mình tìm thấy ${sections.length} mục có nhắc đến nội dung bạn hỏi.`
-          : 'Mình chưa tìm thấy mục nào nhắc đến nội dung bạn hỏi.';
-        addMessage('Hỏi đáp', summary, sections);
+        if (sections.length) previous = supportContext(expanded, sections, passages);
+        addSearchResults(sections.length ? sections : findRelatedSections(expanded, passages));
         return;
       }
       const groups = [];
       let context = previous;
       for (const part of splitSupportQuestion(question)) {
         const resolved = resolveSupportFollowUp(part, context, passages);
-        const { answers, waiting } = await findAnswers(resolved);
-        groups.push({ question: resolved, answers, waiting });
+        const answers = await findAnswers(resolved);
+        groups.push({ question: resolved, answers });
         if (answers.length) context = supportContext(resolved, answers, passages);
       }
       const answers = [...new Map(groups.flatMap(group => group.answers).map(answer => [answer.text, answer])).values()];
-      previous = answers.length ? context : null;
       if (answers.length) {
+        previous = context;
         const seen = new Set(answers.map(answer => answer.text));
         const details = groups.flatMap(group => collectAnswerContext(group.question, group.answers, passages))
           .filter(detail => !seen.has(detail.text) && seen.add(detail.text));
-        const cited = [...answers, ...details];
-        const sources = cited.filter((answer, i) => cited.findIndex(item => item.href === answer.href) === i);
-        const body = answers.map(answer => answer.text).join('\n\n');
-        const text = details.length ? `${body}\n\nThông tin bổ sung\n${details.map(detail => detail.text).join('\n\n')}` : body;
-        const incomplete = groups.some(group => group.answers.length === 0);
-        addMessage('Hỏi đáp', incomplete ? `Mình tìm thấy thông tin cho một phần câu hỏi.\n\n${text}` : text, sources);
-      } else {
-        const related = selectRelatedSection(expanded, passages);
-        const message = groups.some(group => group.waiting)
-          ? 'Phần tra cứu sâu hơn vẫn đang tải.'
-          : 'Mình chưa tìm thấy câu trả lời trong các bài học.';
-        addMessage('Hỏi đáp', message, related ? [related] : [], true);
+        addMessage('Hỏi đáp', answerContent(answers, details));
+      }
+      const unanswered = groups.filter(group => !group.answers.length);
+      if (unanswered.length) {
+        const matches = unanswered.flatMap(group => findRelatedSections(group.question, passages));
+        if (!answers.length && unanswered.length === 1 && matches.length) {
+          previous = supportContext(unanswered[0].question, [], passages) ?? previous;
+        }
+        addSearchResults([...new Map(matches.map(match => [match.sectionHref, match])).values()].slice(0, 3));
       }
     } catch {
-      addMessage('Hỏi đáp', 'Chưa đọc được nội dung bài học. Bạn hãy kiểm tra kết nối rồi gửi lại câu hỏi.');
+      addSearchResults(findRelatedSections(question, passages));
     } finally {
       send.disabled = false;
       status.textContent = '';

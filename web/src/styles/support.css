@@ -60,10 +60,15 @@
 }
 .support-author { margin-bottom: .15rem; color: var(--muted); font-size: .8125rem; font-weight: 700; }
 .support-message p + p { white-space: pre-line; }
+.support-answer-part + .support-answer-part, .support-answer-detail { margin-top: .55rem; }
+.support-answer-detail { font-weight: 650; }
 .support-source { display: inline-block; margin-top: .45rem; font-size: .875rem; text-underline-offset: .16em; }
 .support-source:hover { color: #365d49; }
+.support-citation { margin-top: 0; white-space: nowrap; }
 .support-sources { margin: .35rem 0 0; padding-inline-start: 1.2rem; }
 .support-sources .support-source { margin-top: .15rem; }
+.support-results { padding: .15rem .15rem .35rem; }
+.support-results .support-source { padding-block: .25rem; }
 
 @media (max-width: 48rem) {
   .support-section { padding-block: 2rem; }

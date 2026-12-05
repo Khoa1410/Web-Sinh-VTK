@@ -19,7 +19,7 @@ function tokenize(text) {
   });
 }
 
-function matchesTypo(term, word) {
+export function matchesTypo(term, word) {
   if (term.length < 3 || Math.abs(term.length - word.length) > 1) return false;
 
   const shorter = term.length <= word.length ? term : word;

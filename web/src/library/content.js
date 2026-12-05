@@ -35,3 +35,36 @@ export const articles = [
 export function articlePath(slug) {
   return `./bai-viet/${slug}.html`;
 }
+
+export async function readPage(page) {
+  const response = await fetch(page.path);
+  if (!response.ok) throw new Error(`HTTP ${response.status} (${page.path})`);
+  const document = new DOMParser().parseFromString(await response.text(), 'text/html');
+  return { ...page, document };
+}
+
+export function createStudyPageLoader() {
+  const topics = articles.map(({ slug, title }) => ({ path: articlePath(slug), title }));
+  let pending;
+  let cached;
+
+  async function load() {
+    const catalogue = readPage({ path: './kien-thuc/index.html', title: 'Kiến thức' }).catch(() => null);
+    const topicPages = Promise.allSettled(topics.map(readPage));
+    const directory = await catalogue;
+    const links = new Map();
+    for (const link of directory?.document.querySelectorAll('main a.article-card[href]') ?? []) {
+      const file = link.getAttribute('href').match(/^\.\/([\w-]+\.html)$/)?.[1];
+      const title = link.querySelector('h2')?.textContent.trim();
+      if (file && file !== 'index.html' && title) links.set(file, { path: './kien-thuc/' + file, title });
+    }
+    const results = [...await topicPages, ...await Promise.allSettled([...links.values()].map(readPage))];
+    const pages = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    const complete = Boolean(directory && links.size && pages.length === results.length);
+    const data = { directory, pages, complete };
+    if (complete) cached = data;
+    return data;
+  }
+
+  return () => cached ?? (pending ??= load().finally(() => { pending = undefined; }));
+}

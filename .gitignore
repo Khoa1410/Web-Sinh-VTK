@@ -1,0 +1,4 @@
+dist/
+node_modules/
+*.gguf
+/stage-github.sh

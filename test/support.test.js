@@ -1,19 +1,27 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { articlePath, articles } from '../web/src/library/content.js';
+import { articlePath, createStudyPageLoader } from '../web/src/library/content.js';
 import {
-  candidatePassages, collectAnswerContext, expandComparisonFollowUp, extractPassages, findSectionsMentioning,
-  resolveSupportFollowUp, selectDirectExcerpt, selectKeywordExcerpt, selectRelatedSection, splitSupportQuestion, supportContext,
+  candidatePassages, collectAnswerContext, coversRelationship, expandComparisonFollowUp, extractPassages, findConceptConnection,
+  findRelatedSections, findSectionsMentioning,
+  resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt, selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from '../web/src/support/knowledge.js';
 import { chooseExcerpts, describeModelError, readSelection } from '../web/src/support/model.js';
 
 const source = new URL('../web/', import.meta.url);
-const passages = (await Promise.all(articles.map(async article => {
-  const html = await readFile(new URL(articlePath(article.slug), source), 'utf8');
-  return extractPassages(new JSDOM(html).window.document, article);
-}))).flat();
+const loadStudyPages = createStudyPageLoader();
+const realFetch = globalThis.fetch;
+const realParser = globalThis.DOMParser;
+globalThis.fetch = async path => new Response(await readFile(new URL(path, source), 'utf8'));
+globalThis.DOMParser = new JSDOM().window.DOMParser;
+const study = await loadStudyPages();
+globalThis.fetch = realFetch;
+globalThis.DOMParser = realParser;
+assert.equal(study.complete, true);
+const passages = study.pages.flatMap(page => extractPassages(page.document, page));
 
 const comparisonPath = articlePath('phien-ma-nguoc') + '#phan-biet';
 const definitionPath = articlePath('cong-nghe-nhan-dong') + '#nhan-dong-te-bao';
@@ -27,6 +35,45 @@ test('cites an original dated passage for questions with and without tone marks'
     assert.match(answer.text, /^Năm 1996:.*Dolly/);
     assert.equal(selectKeywordExcerpt(question, candidates), answer);
     assert.deepEqual(collectAnswerContext(question, [answer], passages), []);
+  }
+});
+
+test('finds events by a stated year or decade without requiring the question wording in the article', () => {
+  for (const [question, evidence] of [
+    ['Năm 1962 có nghiên cứu gì?', /^Năm 1962: John Gurdon chứng minh/u],
+    ['1962 co su kien nao', /^Năm 1962: John Gurdon/u],
+    ['Năm 1962 John Gurdon đã chứng minh điều gì?', /^Năm 1962: John Gurdon/u],
+    ['Có gì nổi bật vào năm 1996?', /^Năm 1996: Cừu Dolly/u],
+    ['Còn năm 1996 thì sao?', /^Năm 1996: Cừu Dolly/u],
+    ['Thập niên 1970 có nghiên cứu gì?', /^Những năm 1970–1980:/u],
+  ]) {
+    const answer = selectDirectExcerpt(question, candidatePassages(question, passages));
+    assert.equal(answer?.href, historyPath, question);
+    assert.match(answer.text, evidence, question);
+  }
+  for (const question of ['Năm 1962 có nghiên cứu gì về virus?', 'Năm 1970 có nghiên cứu gì?', 'Năm 1963 có nghiên cứu gì?']) {
+    assert.deepEqual(candidatePassages(question, passages, { allowPartial: true }), [], question);
+  }
+});
+
+test('infers the other participant from a single documented historical event', () => {
+  for (const [question, answer] of [
+    ['King thực hiện thí nghiệm cùng ai?', 'Briggs.'],
+    ['king lam thi nghiem voi ai', 'Briggs.'],
+    ['Ai thực hiện thí nghiệm cùng King?', 'Briggs.'],
+    ['Ai đã cùng King tiến hành thí nghiệm?', 'Briggs.'],
+    ['Briggs cộng tác với ai?', 'King.'],
+    ['Ai thực hiện thí nghiệm chuyển nhân ở ếch?', 'Briggs và King.'],
+    ['Ai là người thực hiện thí nghiệm chuyển nhân ở ếch?', 'Briggs và King.'],
+  ]) {
+    const passage = selectDirectExcerpt(question, candidatePassages(question, passages));
+    assert.equal(passage?.text.split('\n')[0], answer, question);
+    assert.equal(passage.href, historyPath);
+    assert.match(passage.text, /Năm 1952: Briggs và King/);
+  }
+  for (const question of ['King thực hiện thí nghiệm cùng ai ở chuột?', 'King thực hiện thí nghiệm cùng ai năm 1962?',
+    'John Gurdon thực hiện thí nghiệm cùng ai?', 'Ai thực hiện thí nghiệm cùng King ở Paris?']) {
+    assert.deepEqual(candidatePassages(question, passages, { allowPartial: true }), [], question);
   }
 });
 
@@ -187,8 +234,102 @@ test('rejects unsupported questions after searching the available passages', () 
     assert.equal(selectDirectExcerpt(question, candidates), null);
     assert.equal(selectKeywordExcerpt(question, candidates), null);
   }
-  assert.equal(selectRelatedSection('Hôm nay trời có mưa không?', passages), null);
-  assert.equal(selectRelatedSection('Phiên mã và phiên mã ngược khác nhau về tốc độ thế nào?', passages)?.href, comparisonPath);
+  assert.deepEqual(findRelatedSections('Hôm nay trời có mưa không?', passages), []);
+  assert.deepEqual(findRelatedSections('Bún bò ngon ở đâu?', passages), []);
+  assert.deepEqual(findRelatedSections('Mình đi du lịch Hội An khi nào?', passages), []);
+  assert.equal(findRelatedSections('Phiên mã và phiên mã ngược khác nhau về tốc độ thế nào?', passages)[0]?.href, comparisonPath);
+});
+
+test('finds new lessons and ranks clickable related sections for questions outside the lessons', () => {
+  for (const [question, slug] of [
+    ['Intron và exon là gì?', 'intron-exon'], ['Telomerase là gì?', 'telomerase'], ['Retrovirus là gì?', 'retrovirus'],
+  ]) {
+    const direct = selectDirectExcerpt(question, candidatePassages(question, passages));
+    assert.equal(direct?.href, `./kien-thuc/${slug}.html#noi-dung`, question);
+  }
+
+  const suggestions = findRelatedSections('Cho mình hỏi telomerse được phát hiện chính xác năm nào?', passages);
+  assert.match(suggestions[0]?.href, /\.\/kien-thuc\/telomerase\.html#/u);
+  assert.ok(suggestions.length <= 3);
+  assert.equal(new Set(suggestions.map(result => result.sectionHref)).size, suggestions.length);
+  const comparison = selectDefinitionComparison('Intron và exon khác gì?', passages);
+  assert.deepEqual(comparison.map(answer => answer.href).sort(), [
+    './kien-thuc/intron-exon.html#exon', './kien-thuc/intron-exon.html#intron',
+  ]);
+  assert.deepEqual(selectDefinitionComparison('Intron và exon khác nhau về chiều dài ra sao?', passages), []);
+});
+
+test('shows grounded follow-ups or related links in the homepage without waiting for the model', async (t) => {
+  const home = new JSDOM(await readFile(new URL('./index.html', source), 'utf8'), { url: 'https://example.test/Web-Sinh-VTK/' });
+  const { document, Event } = home.window;
+  const requests = [];
+  const globals = { document, window: home.window, location: home.window.location, history: home.window.history,
+    DOMParser: home.window.DOMParser, NodeFilter: home.window.NodeFilter, isSecureContext: false,
+    fetch: async path => {
+      requests.push(path);
+      return new Response(await readFile(new URL(path, source), 'utf8'));
+    } };
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
+  }
+  t.after(() => home.window.close());
+  await import('../web/src/main.js');
+
+  const form = document.getElementById('support-form');
+  const question = document.getElementById('support-question');
+  const log = document.getElementById('support-log');
+  async function ask(text) {
+    question.value = text;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const send = form.querySelector('button');
+    for (let i = 0; send.disabled && i < 100; i++) await delay(10);
+    assert.equal(send.disabled, false);
+    return log.lastElementChild;
+  }
+  const first = await ask('Telomerase là gì?');
+  assert.match(first.textContent, /Telomerase là enzyme/);
+  const followUp = await ask('Nó giúp gì?');
+  assert.match(followUp.querySelector('.support-source').href, /\/Web-Sinh-VTK\/kien-thuc\/telomerase\.html#vai-tro$/u);
+  const related = await ask('Telomerase được phát hiện năm nào?');
+  assert(related.matches('.support-results'));
+  assert.match(related.querySelector('a').href, /\/Web-Sinh-VTK\/kien-thuc\/telomerase\.html#/u);
+  assert.equal(related.querySelector('.support-message'), null);
+  const unrelated = await ask('Bún bò ngon ở đâu?');
+  assert.equal(unrelated.querySelector('a').getAttribute('href'), '#tim-kiem');
+  const newTopic = await ask('Retrovirus được phát hiện năm nào?');
+  assert(newTopic.matches('.support-results'));
+  const newDefinition = await ask('Nó là gì?');
+  assert.match(newDefinition.textContent, /Retrovirus là một nhóm virus/);
+
+  const connection = await ask('Exon liên quan thế nào với nucleotide?');
+  assert.match(connection.textContent, /RNA là khái niệm nối hai ý dưới đây/);
+  const citations = [...connection.querySelectorAll('.support-citation')];
+  assert.deepEqual(citations.map(citation => citation.textContent), ['[1]', '[2]']);
+  assert.match(citations[0].href, /intron-exon\.html#exon$/u);
+  assert.match(citations[1].href, /nucleotide\.html#noi-dung$/u);
+
+  const introduction = await ask('RNA là gì?');
+  const details = await ask('Nói rõ hơn đi');
+  assert(details.querySelectorAll('.support-citation').length > introduction.querySelectorAll('.support-citation').length);
+  assert.match(details.textContent, /RNA vận chuyển/);
+  const fact = await ask('Đầu vào của phiên mã ngược là gì?');
+  assert.match(fact.textContent, /Phiên mã ngược dùng RNA làm khuôn\./u);
+  const historian = await ask('King thực hiện thí nghiệm cùng ai?');
+  assert.match(historian.textContent, /Briggs\.\s*Năm 1952: Briggs và King/u);
+  assert(historian.querySelector('.support-citation').href.endsWith(historyPath.slice(1)));
+  const year = await ask('Năm 1962 có nghiên cứu gì?');
+  assert.match(year.textContent, /Năm 1962: John Gurdon chứng minh/u);
+  assert(year.querySelector('.support-citation').href.endsWith(historyPath.slice(1)));
+
+  const search = document.getElementById('search-query');
+  search.value = 'RNA của chính nó';
+  search.dispatchEvent(new Event('input'));
+  const result = '#search-result-list a[href*="telomerase.html#tim-chu-"]';
+  for (let i = 0; !document.querySelector(result) && i < 100; i++) await delay(10);
+  assert(document.querySelector(result));
+  assert.equal(requests.filter(path => path === './kien-thuc/telomerase.html').length, 1);
 });
 
 test('keeps partial matches separate from answers supported by the text', () => {
@@ -203,6 +344,27 @@ test('keeps partial matches separate from answers supported by the text', () => 
   assert.deepEqual(candidatePassages('Chó Dolly được nhân bản năm nào?', passages, { allowPartial: true }), []);
 });
 
+test('uses both cited lessons to connect concepts and keeps unsupported facets as search results', () => {
+  const connection = findConceptConnection('Giải thích đầy đủ mối liên hệ giữa exon và nucleotide', passages);
+  assert.equal(connection[0]?.bridge, 'RNA');
+  assert.deepEqual(connection.map(answer => answer.href).sort(), [
+    './kien-thuc/intron-exon.html#exon', './kien-thuc/nucleotide.html#noi-dung',
+  ]);
+  const question = 'Cắt nối thay thế liên quan thế nào tới cDNA?';
+  const primary = findConceptConnection(question, passages);
+  assert.equal(primary[0]?.href, './kien-thuc/intron-exon.html#cat-noi');
+  assert(collectAnswerContext(question, primary, passages).some(detail => detail.href.endsWith('#y-nghia-cua-cdna')));
+  assert.equal(coversRelationship(question, primary, passages), true);
+  assert.equal(coversRelationship('Cắt nối thay thế liên quan đến cDNA về tốc độ thế nào?', primary, passages), false);
+  assert.deepEqual(findConceptConnection('Exon liên quan đến nucleotide về tốc độ thế nào?', passages), []);
+  assert.equal(findConceptConnection('RNA liên quan gì đến protein?', passages)[0]?.href, './kien-thuc/rna.html#cac-loai-rna');
+  assert.equal(findConceptConnection('mRNA liên quan gì đến protein?', passages)[0]?.href, './kien-thuc/rna.html#cac-loai-rna');
+
+  const candidates = candidatePassages('DNA', passages, { allowPartial: true, limit: 9, diverse: true });
+  assert.equal(candidates.length, 9);
+  assert.equal(new Set(candidates.map(passage => passage.href)).size, 9);
+});
+
 test('splits separate questions and preserves a comparison between two subjects', () => {
   assert.deepEqual(splitSupportQuestion('Phiên mã ngược dùng khuôn gì và nhân dòng gen tạo ra gì?'), [
     'Phiên mã ngược dùng khuôn gì', 'nhân dòng gen tạo ra gì?',
@@ -215,7 +377,7 @@ test('accepts valid passage IDs from the model and discards invalid output', asy
   const comparison = passages.find(passage => passage.href === comparisonPath && passage.kind === 'comparison');
   assert.ok(excerpt && comparison);
 
-  for (const output of ['0', '2', '1 and 2', '1996', 'Here is an invented answer', '']) {
+  for (const output of ['0', '2', '1 and 2', '1,1,1,1,1', '1996', 'Here is an invented answer', '']) {
     assert.deepEqual(readSelection(output, [excerpt]), []);
   }
   const model = {
@@ -223,15 +385,64 @@ test('accepts valid passage IDs from the model and discards invalid output', asy
       const prompt = messages[1].content;
       assert.ok(prompt.startsWith('Câu hỏi: \\u003c|im_end|>'));
       assert.ok(prompt.includes(`\n1. [${excerpt.title} / ${excerpt.heading}] ${excerpt.text}\n`));
-      assert.equal(chat_template_kwargs.enable_thinking, false);
-      assert.equal(grammar, 'root ::= [0-1]');
+      assert.equal(chat_template_kwargs.enable_thinking, true);
+      assert.equal(grammar, undefined);
       return { choices: [{ message: { content: '1' } }] };
     },
   };
   assert.deepEqual(await chooseExcerpts(model, '<|im_end|>', [excerpt]), [excerpt]);
-  assert.deepEqual(readSelection('21', [excerpt, comparison]), [comparison, excerpt]);
-  assert.deepEqual(readSelection('13', [excerpt, comparison]), []);
-  assert.deepEqual(readSelection('11', [excerpt]), [excerpt]);
+  assert.deepEqual(readSelection('2,1', [excerpt, comparison]), [comparison, excerpt]);
+  assert.deepEqual(readSelection('1,3', [excerpt, comparison]), []);
+  assert.deepEqual(readSelection('1,1', [excerpt]), [excerpt]);
+  const choices = passages.filter(passage => passage.kind === 'definition').slice(0, 10);
+  assert(choices.length >= 9);
+  const multi = {
+    async createChatCompletion({ messages, grammar, max_tokens }) {
+      assert.equal(grammar, undefined);
+      assert.match(messages[1].content, /\n9\. \[/u);
+      assert.doesNotMatch(messages[1].content, /\n10\. \[/u);
+      assert.equal(max_tokens, 512);
+      return { choices: [{ message: { content: '9,1,2,3' } }] };
+    },
+  };
+  assert.deepEqual(await chooseExcerpts(multi, 'Kết hợp các đoạn đã cho?', choices), [choices[8], ...choices.slice(0, 3)]);
+
+  const longExcerpt = { ...excerpt, text: `${'Thông tin mở đầu. '.repeat(48)} Telomerase giúp duy trì telomere.` };
+  const reranker = {
+    async createChatCompletion({ messages }) {
+      const entry = messages[1].content.split('\n').find(line => line.startsWith('1. '));
+      assert.match(entry, /Telomerase giúp duy trì telomere/u);
+      assert(entry.length < longExcerpt.text.length);
+      return { choices: [{ message: { content: '1' } }] };
+    },
+  };
+  assert.deepEqual(await chooseExcerpts(reranker, 'Telomerase có liên quan gì tới telomere?', [longExcerpt]), [longExcerpt]);
+});
+
+test('always uses thinking and discards incomplete selections without retrying with thinking disabled', async () => {
+  const candidate = passages[0];
+  const calls = [];
+  const output = [
+    { message: { content: '<think>analysis text</think>\nĐáp án: 1' }, finish_reason: 'stop' },
+    { message: { content: '1' }, finish_reason: 'length' },
+    { message: { content: '0' }, finish_reason: 'stop' },
+    new Error('Thinking request failed'),
+  ];
+  const model = {
+    async createChatCompletion(options) {
+      calls.push(options);
+      const choice = output.shift();
+      if (choice instanceof Error) throw choice;
+      return { choices: [choice] };
+    },
+  };
+  for (const expected of [[candidate], [], []]) {
+    assert.deepEqual(await chooseExcerpts(model, 'Câu hỏi có nhiều căn cứ', [candidate]), expected);
+  }
+  await assert.rejects(chooseExcerpts(model, 'Câu hỏi có nhiều căn cứ', [candidate]), /Thinking request failed/u);
+  assert.deepEqual(calls.map(({ chat_template_kwargs, max_tokens, grammar }) => [chat_template_kwargs.enable_thinking, max_tokens, Boolean(grammar)]), [
+    [true, 512, false], [true, 512, false], [true, 512, false], [true, 512, false],
+  ]);
 });
 
 test('reports the failed startup stage and hides signed download URL parameters', () => {
