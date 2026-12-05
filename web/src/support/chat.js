@@ -1,10 +1,9 @@
 import { linkKnowledgeTerms } from '../library/knowledge-links.js';
 import {
-  candidatePassages, collectAnswerContext, coversRelationship, extractPassages, findConceptConnection, findFunctionalExcerpt,
-  findRelatedSections, findSectionsMentioning, reasoningPassages, resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt,
-  selectKeywordExcerpt, splitSupportQuestion, supportContext,
+  candidatePassages, collectAnswerContext, coversRelationship, findRelatedSections, findSectionsMentioning, readStudyPassages,
+  reasoningPassages, resolveSupportFollowUp, selectGroundedAnswers, selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from './knowledge.js';
-import { chooseExcerpts, describeModelError, loadSupportModel, maxModelPassages } from './model.js';
+import { createModelSession, maxModelPassages } from './model.js';
 
 function passageText(passage) {
   if (passage.kind !== 'fact') return passage.text;
@@ -18,21 +17,19 @@ function passageText(passage) {
   }
 }
 
-export function initSupportChat(loadStudyPages, loadModel = loadSupportModel) {
+export function initSupportChat(loadStudyPages, session = createModelSession()) {
   const chat = document.getElementById('support-chat');
   const log = document.getElementById('support-log');
   const form = document.getElementById('support-form');
   const input = document.getElementById('support-question');
   const send = form.querySelector('button');
   const status = document.getElementById('support-status');
-  const canRunModel = isSecureContext && typeof Worker === 'function' && typeof WebAssembly === 'object';
   let passages = [];
   let complete = false;
   let previous = null;
-  let model = null;
-  let modelLoading;
+  let observedLoading;
   let pendingAnswer;
-  const observer = canRunModel && typeof IntersectionObserver === 'function'
+  const observer = globalThis.isSecureContext && typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((entries) => {
       const mobileLayout = matchMedia('(max-width: 48rem), (pointer: coarse)').matches;
       if (!mobileLayout && entries.some(entry => entry.isIntersecting)) void startInBackground();
@@ -131,31 +128,21 @@ export function initSupportChat(loadStudyPages, loadModel = loadSupportModel) {
 
   async function findAnswers(question) {
     const exact = candidatePassages(question, passages);
-    const direct = selectDirectExcerpt(question, exact) ?? findFunctionalExcerpt(question, passages);
-    if (direct) return { answers: [direct] };
-    const definitions = selectDefinitionComparison(question, passages);
-    if (definitions.length) return { answers: definitions };
-    const connection = findConceptConnection(question, passages);
-    if (connection.length) return { answers: connection };
-    const candidates = model || modelLoading ? reasoningPassages(question, passages, maxModelPassages) : [];
-    if (model && candidates.length) {
+    const grounded = selectGroundedAnswers(question, passages, exact);
+    if (grounded.length) return { answers: grounded };
+    const candidates = session.ready || session.loading ? reasoningPassages(question, passages, maxModelPassages) : [];
+    if (session.ready && candidates.length) {
       status.textContent = 'Đang đối chiếu các đoạn trong bài…';
-      try {
-        const selected = await chooseExcerpts(model, question, candidates);
-        if (selected.length && coversRelationship(question, selected, passages)) return { answers: selected };
-      } catch (error) {
-        console.warn('Support lookup could not use the local model', describeModelError(error));
-        void model.exit().catch(() => {});
-        model = null;
-      }
+      const selected = await session.select(question, candidates);
+      if (selected.length && coversRelationship(question, selected, passages)) return { answers: selected };
     }
     const fallback = selectKeywordExcerpt(question, exact);
     if (fallback && coversRelationship(question, [fallback], passages)) return { answers: [fallback] };
-    return { answers: [], waiting: Boolean(modelLoading && candidates.length) };
+    return { answers: [], waiting: Boolean(session.loading && candidates.length) };
   }
 
   async function retryPendingAnswer() {
-    if (!model || !pendingAnswer || send.disabled) return;
+    if (!session.ready || !pendingAnswer || send.disabled) return;
     const { question, results } = pendingAnswer;
     pendingAnswer = undefined;
     send.disabled = true;
@@ -176,24 +163,14 @@ export function initSupportChat(loadStudyPages, loadModel = loadSupportModel) {
   }
 
   function startInBackground() {
-    const connection = navigator.connection;
-    const limitedConnection = connection?.saveData || connection?.type === 'cellular'
-      || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
-    if (!canRunModel || model || modelLoading || limitedConnection || navigator.onLine === false || document.hidden) return;
+    if (session.ready) return;
+    const pending = session.start();
+    if (!pending || pending === observedLoading) return;
     observer?.disconnect();
-    const controller = new AbortController();
-    const stopDownload = event => { if (!event.persisted) controller.abort(); };
-    window.addEventListener('pagehide', stopDownload);
-    modelLoading = loadModel(controller.signal).then(loaded => {
-      model = loaded;
-    }).catch(error => {
-      if (!controller.signal.aborted) {
-        console.warn('Support lookup could not load the local model', describeModelError(error));
-      }
-    }).finally(() => {
-      modelLoading = undefined;
-      window.removeEventListener('pagehide', stopDownload);
-      if (model) void retryPendingAnswer();
+    observedLoading = pending;
+    void pending.then(ready => {
+      observedLoading = undefined;
+      if (ready) void retryPendingAnswer();
       else pendingAnswer = undefined;
     });
   }
@@ -214,7 +191,7 @@ export function initSupportChat(loadStudyPages, loadModel = loadSupportModel) {
     try {
       if (!complete) {
         const study = await loadStudyPages();
-        passages = study.pages.flatMap(page => extractPassages(page.document, page));
+        passages = readStudyPassages(study);
         complete = study.complete;
       }
       const expanded = resolveSupportFollowUp(question, previous, passages);

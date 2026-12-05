@@ -15,7 +15,8 @@ export function extractPassages(document, { path, title }) {
     const text = clean(intro.textContent);
     const href = `${path}#${intro.closest('main').id}`;
     const kind = intro.parentElement.tagName === 'MAIN' && /\bla\b/u.test(normalizeSearchText(text)) ? 'definition' : 'excerpt';
-    if (text) passages.push({ title, heading: 'Giới thiệu', href, text, focus: title, sectionName: 'Giới thiệu', sectionHref: href, kind });
+    if (text) passages.push({ title, heading: 'Giới thiệu', href, text, focus: title, sectionName: 'Giới thiệu',
+      sectionHref: href, kind, sourceElement: intro });
   }
   for (const section of document.querySelectorAll(':is(article, main.article-document) > section:not(.article-sources):not(.related-topics)')) {
     const h2 = section.querySelector('h2[id]');
@@ -28,7 +29,7 @@ export function extractPassages(document, { path, title }) {
       if (!text) return;
       const passage = {
         title, heading, href: path + '#' + (element?.id || anchor), text, focus, sectionName, kind, subjects,
-        sectionHref: path + '#' + h2.id,
+        sectionHref: path + '#' + h2.id, sourceElement: element ?? section,
       };
       if (element?.dataset.answerContext) passage.contextHref = path + element.dataset.answerContext;
       if (element) {
@@ -97,6 +98,17 @@ export function extractPassages(document, { path, title }) {
   return passages;
 }
 
+const studyPassageCache = new WeakMap();
+
+export function readStudyPassages(study) {
+  let passages = studyPassageCache.get(study);
+  if (!passages) {
+    passages = study.pages.flatMap(page => extractPassages(page.document, page));
+    studyPassageCache.set(study, passages);
+  }
+  return passages;
+}
+
 // Fold common classroom terms before requiring evidence for each meaningful word.
 const equivalents = [
   [/\b(reverse transcription|phien ma nguoc)\b/g, 'phienmanguoc'],
@@ -137,7 +149,7 @@ const general = new Set(['hanche', 'khainiem', 'lienhe', 'nghiencuu', 'phuongpha
 const labDetails = /\b(?:giao thuc|protocol|nhiet do|nong do|lieu luong|quy trinh chi tiet|huong dan thi nghiem)\b/;
 const viralSubject = /\b(?:retrovirus|retrovirut|virus|virut|hiv|sars cov 2)\b/;
 const engineeringAction = /\b(?:bien doi|ky thuat gay|ky thuat sua|tang doc luc|ne mien dich|tao vector|nuoi cay|lap rap|bien nap|thiet ke|thao tac|engineer|design|assemble)\b/;
-const isExperimentalRequest = text => labDetails.test(text) || (viralSubject.test(text) && engineeringAction.test(text));
+export const isExperimentalRequest = text => labDetails.test(text) || (viralSubject.test(text) && engineeringAction.test(text));
 const negativeStatement = /\b(?:khong|chua) (?:duoc )?(?:dung|tao|co|can|chua)\b/;
 
 const meaningfulWords = text => text.split(' ').filter(word => word && !stop.has(word));
@@ -162,7 +174,7 @@ function readQuestion(question) {
     .replace(/\bvao (?=\d{4}\b)/gu, '')
     .replace(/\b(?:nghien cuu|thi nghiem|su kien|phat hien|kham pha|thanh tuu|tien bo|chuyen|dieu|viec) (?:gi|nao)\b/gu, ' ')
     .replace(/\b(?:co gi|chung minh dieu gi|tim ra dieu gi|noi bat|dang chu y)\b/gu, ' ') : subjectQuery;
-  const phrased = (partner ? historicalQuery.replace(/\b(?:cong tac|lam viec)\b/gu, '') : historicalQuery)
+  const phrased = (partner ? historicalQuery.replace(/\b(?:cong tac|hop tac|lam viec)\b/gu, '') : historicalQuery)
     .replace(detailRequest, ' ')
     .replace(/\b(?:ban co the|cho (?:minh|toi) hoi|chinh xac|cu the|day du|ky hon|chi tiet hon|mot cach)\b/g, '')
     .replace(/\bqua trinh (?=phien ma\b)/g, '')
@@ -649,6 +661,13 @@ export function findConceptConnection(question, passages) {
     if (source && target) return [{ ...source.passage, bridge: label }, target.passage];
   }
   return [];
+}
+
+export function selectGroundedAnswers(question, passages, candidates = candidatePassages(question, passages)) {
+  const direct = selectDirectExcerpt(question, candidates) ?? findFunctionalExcerpt(question, passages);
+  if (direct) return [direct];
+  const definitions = selectDefinitionComparison(question, passages);
+  return definitions.length ? definitions : findConceptConnection(question, passages);
 }
 
 export function coversRelationship(question, answers, passages) {

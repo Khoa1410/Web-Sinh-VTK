@@ -10,7 +10,7 @@ import {
   findFunctionalExcerpt, findRelatedSections, findSectionsMentioning, reasoningPassages,
   resolveSupportFollowUp, selectDefinitionComparison, selectDirectExcerpt, selectKeywordExcerpt, splitSupportQuestion, supportContext,
 } from '../web/src/support/knowledge.js';
-import { chooseExcerpts, describeModelError, readSelection } from '../web/src/support/model.js';
+import { chooseExcerpts, createModelSession, describeModelError, readSelection } from '../web/src/support/model.js';
 
 const source = new URL('../web/', import.meta.url);
 const loadStudyPages = createStudyPageLoader();
@@ -73,6 +73,7 @@ test('finds events by a stated year or decade without requiring the question wor
 test('infers the other participant from a single documented historical event', () => {
   for (const [question, answer] of [
     ['King thực hiện thí nghiệm cùng ai?', 'Briggs.'],
+    ['king làm với ai', 'Briggs.'],
     ['king lam thi nghiem voi ai', 'Briggs.'],
     ['Ai thực hiện thí nghiệm cùng King?', 'Briggs.'],
     ['Ai đã cùng King tiến hành thí nghiệm?', 'Briggs.'],
@@ -364,7 +365,10 @@ test('retries an unanswered question after loading and replaces the related link
   setBrowserGlobals(t, home, { isSecureContext: true, Worker: class {} });
   let finishLoading;
   const ready = new Promise(resolve => { finishLoading = resolve; });
-  initSupportChat(async () => study, () => ready);
+  const session = createModelSession(() => ready);
+  const initialLoad = session.start();
+  assert.equal(session.start(), initialLoad);
+  initSupportChat(async () => study, session);
 
   const form = document.getElementById('support-form');
   const input = document.getElementById('support-question');

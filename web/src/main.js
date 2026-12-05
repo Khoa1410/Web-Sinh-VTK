@@ -3,17 +3,19 @@ import { linkKnowledgeTerms } from './library/knowledge-links.js';
 import { initSiteSearch } from './library/search-ui.js';
 import { renderArticles, renderTopicLinks, renderTopics } from './library/view.js';
 import { initSupportChat } from './support/chat.js';
+import { createModelSession } from './support/model.js';
 
 const searchInput = document.getElementById('search-query');
 renderTopics(document.getElementById('topic-list'), articles);
 renderArticles(document.getElementById('article-list'), articles);
 linkKnowledgeTerms(document.getElementById('noi-dung'));
 const loadStudyPages = createStudyPageLoader();
+const modelSession = createModelSession();
 const aboutPages = Array.from(document.querySelectorAll('#gioi-thieu a[data-search-page]'), link => ({
   path: link.getAttribute('href'),
   title: link.textContent.trim(),
 }));
-initSiteSearch(loadStudyPages, aboutPages);
+initSiteSearch(loadStudyPages, aboutPages, modelSession);
 
 for (const menu of document.querySelectorAll('.topic-menu')) {
   renderTopicLinks(menu.querySelector('ul'), articles);
@@ -54,4 +56,4 @@ function redirectOldArticleLink() {
 
 window.addEventListener('hashchange', redirectOldArticleLink);
 redirectOldArticleLink();
-initSupportChat(loadStudyPages);
+initSupportChat(loadStudyPages, modelSession);

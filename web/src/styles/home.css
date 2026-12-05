@@ -241,6 +241,17 @@
 .search-result-list a:hover .search-result-location { text-decoration: underline; }
 .search-result-snippet { display: block; color: var(--muted); font-size: .94em; }
 .search-result-snippet mark { background: #ffec91; color: var(--mark-ink); }
+.search-result-group { margin-top: .65rem; color: var(--muted); font-size: .85em; font-weight: 700; }
+.search-result-details { margin-bottom: .65rem; }
+.search-result-details summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .9em; }
+.search-result-details ul {
+  max-height: min(18rem, 45dvh);
+  margin: .5rem 0 0;
+  padding: 0 .65rem;
+  overflow-y: auto;
+  border-inline-start: 2px solid var(--line);
+  list-style: none;
+}
 
 .topics-section { padding-block: clamp(2.65rem, 6vw, 5.1rem); }
 
