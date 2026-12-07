@@ -385,8 +385,9 @@ test('retries an unanswered question after loading and replaces the related link
     async createChatCompletion({ messages, chat_template_kwargs }) {
       calls++;
       assert.equal(chat_template_kwargs.enable_thinking, true);
-      assert.match(messages[1].content, /Telomerase là enzyme giúp duy trì/u);
-      return { choices: [{ message: { content: '1' } }] };
+      const evidence = /^([1-9])\. \[Telomerase \/ Vai trò của telomerase\] Telomerase chứa cả thành phần protein và RNA\./mu.exec(messages[1].content);
+      assert.ok(evidence, 'includes the mechanism from the expanded Telomerase lesson');
+      return { choices: [{ message: { content: evidence[1] } }] };
     },
     async exit() {},
   });
@@ -395,7 +396,7 @@ test('retries an unanswered question after loading and replaces the related link
   assert.equal(log.querySelectorAll('.support-message.from-user').length, 1);
   assert.equal(log.querySelector('.support-results'), null);
   assert(log.querySelector('.support-citation'));
-  assert.match(log.lastElementChild.textContent, /Telomerase là enzyme giúp duy trì/u);
+  assert.match(log.lastElementChild.textContent, /Phần RNA cung cấp khuôn để bổ sung/u);
   assert.equal(send.disabled, false);
 });
 
@@ -410,9 +411,11 @@ test('keeps partial matches separate from answers supported by the text', () => 
   assert.ok(candidatePassages(definition, passages, { allowPartial: true }).some(passage => passage.focus === 'cDNA'));
   assert.deepEqual(candidatePassages('Chó Dolly được nhân bản năm nào?', passages, { allowPartial: true }), []);
   assert.deepEqual(reasoningPassages('Chó Dolly được nhân bản năm nào?', passages, 9), []);
-  assert.deepEqual(candidatePassages(paraphrasedQuestion, passages, { allowPartial: true }), []);
+  assert.deepEqual(candidatePassages(paraphrasedQuestion, passages), []);
+  assert.equal(selectKeywordExcerpt(paraphrasedQuestion, candidatePassages(paraphrasedQuestion, passages, { allowPartial: true })), null);
   const supplemental = reasoningPassages(paraphrasedQuestion, passages, 9);
-  assert.equal(supplemental[0]?.href, './kien-thuc/telomerase.html#noi-dung');
+  assert(supplemental.some(passage => passage.href === './kien-thuc/telomerase.html#vai-tro'
+    && passage.text.includes('Phần RNA cung cấp khuôn')));
 });
 
 test('uses both cited lessons to connect concepts and keeps unsupported facets as search results', () => {
@@ -428,8 +431,11 @@ test('uses both cited lessons to connect concepts and keeps unsupported facets a
   assert.equal(coversRelationship(question, primary, passages), true);
   assert.equal(coversRelationship('Cắt nối thay thế liên quan đến cDNA về tốc độ thế nào?', primary, passages), false);
   assert.deepEqual(findConceptConnection('Exon liên quan đến nucleotide về tốc độ thế nào?', passages), []);
-  assert.equal(findConceptConnection('RNA liên quan gì đến protein?', passages)[0]?.href, './kien-thuc/rna.html#cac-loai-rna');
-  assert.equal(findConceptConnection('mRNA liên quan gì đến protein?', passages)[0]?.href, './kien-thuc/rna.html#cac-loai-rna');
+  for (const question of ['RNA liên quan gì đến protein?', 'mRNA liên quan gì đến protein?']) {
+    const [answer] = findConceptConnection(question, passages);
+    assert.equal(answer?.href, './kien-thuc/rna.html#mrna');
+    assert.match(answer.text, /mang trình tự để tế bào tổng hợp protein/u);
+  }
 
   const candidates = candidatePassages('DNA', passages, { allowPartial: true, limit: 9, diverse: true });
   assert.equal(candidates.length, 9);

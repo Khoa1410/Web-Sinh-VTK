@@ -3,7 +3,9 @@ const directory = new URL('../../kien-thuc/', import.meta.url);
 const groups = {
   'rna.html': ['rna', 'arn', 'axit ribonucleic', 'acid ribonucleic', 'ribonucleic acid'],
   'rna.html#cau-tao': ['ribose'],
-  'rna.html#cac-loai-rna': ['mrna', 'trna', 'rrna', 'arnm', 'arnt', 'arnr', 'rna thông tin', 'rna vận chuyển', 'rna ribosome'],
+  'rna.html#mrna': ['mrna', 'arnm', 'rna thông tin'],
+  'rna.html#trna': ['trna', 'arnt', 'rna vận chuyển'],
+  'rna.html#rrna': ['rrna', 'arnr', 'rna ribosome'],
   'dna.html': ['dna', 'adn', 'axit deoxyribonucleic', 'acid deoxyribonucleic', 'deoxyribonucleic acid'],
   'dna.html#cau-truc': ['deoxyribose'],
   'dna.html#dna-bo-sung': ['cdna', 'dna bổ sung', 'adn bổ sung'],
@@ -24,6 +26,9 @@ const groups = {
   'intron-exon.html#cat-noi': ['cắt nối thay thế', 'cat noi thay the', 'alternative splicing'],
   'telomerase.html': ['telomerase', 'enzyme telomerase', 'enzym telomerase'],
   'retrovirus.html': ['retrovirus', 'retroviruses', 'retrovirut'],
+  'primer.html': ['primer', 'primers', 'đoạn mồi', 'doan moi'],
+  'vector.html': ['vector', 'vectors', 'vector nhân dòng', 'cloning vector', 'vectơ', 'véc-tơ', 'véc tơ'],
+  'plasmid.html': ['plasmid', 'plasmids', 'plasmit'],
 };
 
 const destinations = new Map();

@@ -40,7 +40,7 @@ test('links knowledge terms without changing searchable text or nesting links', 
   linkKnowledgeTerms(main);
   const links = [...main.querySelectorAll('.knowledge-term')];
   for (const [term, target] of [
-    ['RNA', 'rna.html'], ['mRNA', 'rna.html#cac-loai-rna'], ['DNA', 'dna.html'],
+    ['RNA', 'rna.html'], ['mRNA', 'rna.html#mrna'], ['DNA', 'dna.html'],
     ['RNA polymerase', 'enzyme.html'], ['protein', 'protein.html'], ['nucleotide', 'nucleotide.html'],
     ['NST', 'nhiem-sac-the.html'], ['nhiễm sắc thể', 'nhiem-sac-the.html'],
     ['đầu mút nhiễm sắc thể', 'nhiem-sac-the.html#dau-mut'], ['enzyme telomerase', 'telomerase.html'],

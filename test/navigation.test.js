@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { initNavigation, pageDirection } from '../web/src/navigation.js';
+import { initArticleToc } from '../web/src/library/article-toc.js';
+import { readSearchBlocks } from '../web/src/library/search-target.js';
 
 const site = new URL('https://example.test/Web-Sinh-VTK/');
 
@@ -38,6 +40,50 @@ test('registers the navigation script before the first render on every page', as
     assert(entry, page);
     assert.equal(new URL(entry[1], url).href, new URL('src/navigation.js', root).href, page);
   }
+});
+
+test('builds the article outline, updates the active link and leaves search positions intact', async t => {
+  const { window } = new JSDOM(`
+    <header class="site-header"></header>
+    <main class="article-document"><article>
+      <header><h1>Bài đọc</h1></header>
+      <section><h2 id="muc-cu">1. Phần một</h2><h3>a. Khái niệm</h3><p>Đoạn đầu.</p></section>
+      <section><h2>2. Phần hai</h2><h3>a. Khái niệm</h3><p>Đoạn cuối.</p></section>
+    </article></main>
+  `, { url: new URL('bai-viet/vi-du.html', site), pretendToBeVisual: true });
+  t.after(() => window.close());
+  const { document } = window;
+  const main = document.querySelector('main');
+  const blocksBefore = readSearchBlocks(document).map(({ text, label }) => [text, label]);
+  initArticleToc(main);
+  initArticleToc(main);
+  assert.equal(main.querySelectorAll('.article-toc').length, 1);
+  assert.deepEqual(readSearchBlocks(document).map(({ text, label }) => [text, label]), blocksBefore);
+  const nav = main.querySelector('.article-toc');
+  const links = [...nav.querySelectorAll('a')];
+  assert.deepEqual(links.map(link => link.hash), ['#muc-cu', '#khai-niem', '#phan-hai', '#khai-niem-2']);
+  assert.equal(nav.querySelectorAll('.article-toc-list > li > ul > li').length, 2);
+  nav.getBoundingClientRect = () => ({ bottom: 100 });
+  let positions = [110, 280, 420, 560];
+  for (const [index, link] of links.entries()) {
+    document.getElementById(link.hash.slice(1)).getBoundingClientRect = () => ({ top: positions[index] });
+  }
+  const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve));
+  await nextFrame();
+  assert.equal(nav.querySelector('[aria-current]'), links[0]);
+
+  positions = [-250, -80, 105, 230];
+  window.dispatchEvent(new window.Event('scroll'));
+  await nextFrame();
+  assert.equal(nav.querySelector('[aria-current]'), links[2]);
+  assert.equal(nav.querySelector('.article-toc-current').textContent, '2. Phần hai');
+
+  const details = nav.querySelector('details');
+  details.open = true;
+  links[3].click();
+  assert.equal(details.open, false);
+  await delay(0);
+  assert.equal(window.location.hash, '#khai-niem-2');
 });
 
 test('chooses the proper direction for a native history traversal between pages on the same level', (t) => {
