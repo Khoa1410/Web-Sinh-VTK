@@ -287,8 +287,11 @@ mark[data-reading-note]:focus { outline: 2px solid var(--focus); outline-offset:
 .reading-notes-dialog button { background: var(--panel); }
 .reading-notes-dialog button:hover { background: var(--wash); }
 .reading-note-editor, .reading-notes-list, .reading-notes-status:not(:empty) { margin-top: .75rem; }
-.reading-notes-list { padding: 0; list-style: none; }
-.reading-notes-list li { padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.reading-notes-list, .reading-notes-list ul { padding: 0; list-style: none; }
+.reading-notes-list ul { margin: 0; }
+.reading-notes-list > li + li { margin-top: .85rem; }
+.reading-notes-list h3 { margin-bottom: .35rem; font: 650 .9rem/1.4 var(--sans); color: var(--muted); }
+.reading-notes-list ul > li { padding: .6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .reading-notes-list p { margin-top: .4rem; white-space: pre-wrap; }
 .reading-notes-dialog blockquote {
   max-height: 8rem;
@@ -417,10 +420,11 @@ mark[data-reading-note]:focus { outline: 2px solid var(--focus); outline-offset:
   }
   .site-logo { width: 2.75rem; }
   .header-button:not(.reading-settings-toggle, .header-search) { padding-inline: .55rem; }
-  body:has(> .compare-shortcut) > .site-footer {
+  body:has(> .compare-shortcut) > .site-footer,
+  body:has(> .reading-shortcuts) > :is(.article-document, .site-footer) {
     padding-block-end: calc(4rem + env(safe-area-inset-bottom, 0px));
   }
-  body:has(> .reading-shortcuts) > .article-document {
+  body:has(> .reading-shortcuts > .compare-shortcut) > :is(.article-document, .site-footer) {
     padding-block-end: calc(7rem + env(safe-area-inset-bottom, 0px));
   }
   .reading-selection-tools {

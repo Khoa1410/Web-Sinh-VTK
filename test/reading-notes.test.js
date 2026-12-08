@@ -65,3 +65,96 @@ test('highlights across inline links and shares editable notes with the comparis
   assert.equal(mounted.querySelector('mark'), null);
   assert.equal(JSON.parse(window.localStorage.getItem('sinh-vtk-reading-notes:' + pathname)).length, 0);
 });
+
+test('automatically persists unsent text when leaving and lets the reader undo an edit', t => {
+  const pathname = '/kien-thuc/rna.html';
+  const { window } = new JSDOM('<main><p>RNA làm khuôn cho DNA.</p></main><div id="actions"></div>', {
+    url: `https://example.test${pathname}`, pretendToBeVisual: true,
+  });
+  t.after(() => window.close());
+  window.Range.prototype.getBoundingClientRect = () => ({ top: 75, bottom: 95, left: 20 });
+  const { document } = window;
+  const root = document.querySelector('main');
+  const actions = document.getElementById('actions');
+  const original = root.innerHTML;
+  const saved = () => JSON.parse(window.localStorage.getItem(`sinh-vtk-reading-notes:${pathname}`) ?? '[]');
+
+  function mount() {
+    const dispose = initReadingNotes(root, pathname, actions);
+    const dialog = document.querySelector('dialog');
+    dialog.showModal = () => { dialog.open = true; };
+    return { dispose, dialog, input: dialog.querySelector('textarea') };
+  }
+
+  const first = mount();
+  const range = document.createRange();
+  range.selectNodeContents(root.querySelector('p'));
+  window.getSelection().addRange(range);
+  document.dispatchEvent(new window.Event('selectionchange'));
+  document.querySelector('[data-write-note]').click();
+  first.input.value = 'Phần đang gõ';
+  first.input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(saved()[0]?.text, 'Phần đang gõ');
+  first.input.value += '\nDòng cuối.';
+  window.dispatchEvent(new window.PageTransitionEvent('pagehide'));
+  assert.equal(saved()[0]?.text, first.input.value);
+  const [autoSaved] = saved();
+
+  first.dispose();
+  root.innerHTML = original;
+  const second = mount();
+  assert(root.querySelector('mark.has-note'));
+  actions.querySelector('button').click();
+  assert.equal(second.dialog.querySelector('ul p').textContent, autoSaved.text);
+  second.dialog.querySelector('[data-action="edit"]').click();
+  second.input.value = 'Đoạn sửa tạm';
+  second.input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(saved()[0]?.text, 'Đoạn sửa tạm');
+  second.dialog.querySelector('[data-cancel-note]').click();
+  assert.deepEqual(saved(), [autoSaved]);
+});
+
+test('opens legacy notes on another page and links back to the original highlighted text', async t => {
+  const site = new URL('https://example.test/Web-Sinh-VTK/');
+  const path = new URL('kien-thuc/rna.html', site).pathname;
+  const entry = { id: 'old-note', start: 0, quote: 'RNA làm khuôn', before: '', after: ' cho DNA.', text: 'Đọc lại đoạn này.' };
+  const saved = JSON.stringify([entry]);
+  const key = 'sinh-vtk-reading-notes:';
+  const { window } = new JSDOM('<div id="actions"></div>', { url: site.href, pretendToBeVisual: true });
+  t.after(() => window.close());
+  window.localStorage.setItem(key + path, saved);
+  window.localStorage.setItem(key + '/Other/kien-thuc/rna.html', saved);
+  window.localStorage.setItem(key + new URL('kien-thuc/dna.html', site).pathname, 'broken json');
+
+  const { fetch, DOMParser } = globalThis;
+  t.after(() => Object.assign(globalThis, { fetch, DOMParser }));
+  globalThis.DOMParser = window.DOMParser;
+  globalThis.fetch = async url => {
+    assert.equal(url, new URL('kien-thuc/index.html', site).href);
+    return new Response('<main><a class="article-card" href="./rna.html"><h2>RNA</h2></a></main>');
+  };
+
+  const actions = window.document.getElementById('actions');
+  initReadingNotes(null, null, actions, site);
+  const dialog = window.document.querySelector('dialog');
+  dialog.showModal = () => { dialog.open = true; };
+  actions.querySelector('button').click();
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
+  assert.deepEqual([...dialog.querySelectorAll('h3')].map(heading => heading.textContent), ['RNA']);
+  assert.equal(dialog.querySelector('ul p').textContent, 'Đọc lại đoạn này.');
+  const link = dialog.querySelector('a');
+  assert.equal(link.pathname, path);
+  assert.equal(link.hash, '#ghi-chu-old-note');
+
+  const destination = new JSDOM('<main><h1>RNA</h1><p>RNA làm khuôn cho DNA.</p></main><div id="actions"></div>', {
+    url: link.href, pretendToBeVisual: true,
+  }).window;
+  t.after(() => destination.close());
+  destination.localStorage.setItem(key + path, saved);
+  let target;
+  destination.HTMLElement.prototype.scrollIntoView = function () { target = this; };
+  initReadingNotes(destination.document.querySelector('main'), path, destination.document.getElementById('actions'), site);
+  await new Promise(resolve => destination.requestAnimationFrame(resolve));
+  assert.equal(target.textContent, entry.quote);
+  assert.equal(destination.document.activeElement, target);
+});

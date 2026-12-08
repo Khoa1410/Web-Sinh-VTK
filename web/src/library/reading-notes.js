@@ -1,5 +1,49 @@
+import { readKnowledgeLinks, readPage, topicPages } from './content.js';
+
 const omitted = 'h1,nav,script,style,form,button,[hidden],[aria-hidden="true"],.visually-hidden,.related-topics';
 const storagePrefix = 'sinh-vtk-reading-notes:';
+const titleLookups = new Map();
+
+function savedNotes(storage, key) {
+  const saved = JSON.parse(storage.getItem(key) ?? '[]');
+  return Array.isArray(saved) ? saved.filter(note => note && typeof note.id === 'string'
+    && typeof note.quote === 'string' && typeof note.text === 'string') : [];
+}
+
+function otherPages(view, site, currentPath) {
+  const groups = [];
+  try {
+    const storage = view.localStorage;
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (!key?.startsWith(storagePrefix)) continue;
+      const path = key.slice(storagePrefix.length);
+      if (path === currentPath || !path.startsWith(site.pathname)
+        || !/^(bai-viet|kien-thuc)\/(?!index\.html$)[\w-]+\.html$/u.test(path.slice(site.pathname.length))) continue;
+      try {
+        const notes = savedNotes(storage, key);
+        if (notes.length) groups.push({ path, notes });
+      } catch {
+        // A malformed entry does not prevent other saved notes from opening.
+      }
+    }
+  } catch {
+    return [];
+  }
+  return groups.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function catalogueTitles(site) {
+  if (!titleLookups.has(site.href)) {
+    titleLookups.set(site.href, readPage({ path: new URL('kien-thuc/index.html', site).href })
+      .then(({ document }) => new Map(readKnowledgeLinks(document).map(page => [new URL(page.path, site).pathname, page.title])))
+      .catch(() => {
+        titleLookups.delete(site.href);
+        return new Map();
+      }));
+  }
+  return titleLookups.get(site.href);
+}
 
 function articleText(root) {
   const document = root.ownerDocument;
@@ -83,12 +127,13 @@ function paintNotes(root, notes) {
 
 const displayQuote = quote => quote.replace(/\s+/gu, ' ');
 
-export function initReadingNotes(root, pathname, actions) {
-  const document = root.ownerDocument;
+export function initReadingNotes(root, pathname, actions, site = new URL('../../', import.meta.url)) {
+  const document = actions.ownerDocument;
   const view = document.defaultView;
   const controller = new view.AbortController();
   const { signal } = controller;
   const key = storagePrefix + pathname;
+  const articleTitle = root?.querySelector('h1')?.textContent.trim();
   const newId = () => view.crypto.randomUUID?.() ?? Array.from(view.crypto.getRandomValues(new Uint32Array(4))).join('-');
   let notes = [];
   let temporary = false;
@@ -98,11 +143,9 @@ export function initReadingNotes(root, pathname, actions) {
   let restoreFocus;
 
   function load() {
-    if (temporary) return;
+    if (!root || temporary) return;
     try {
-      const saved = JSON.parse(view.localStorage.getItem(key) ?? '[]');
-      notes = Array.isArray(saved) ? saved.filter(note => note && typeof note.id === 'string'
-        && typeof note.quote === 'string' && typeof note.text === 'string') : [];
+      notes = savedNotes(view.localStorage, key);
     } catch {
       temporary = true;
     }
@@ -146,14 +189,22 @@ export function initReadingNotes(root, pathname, actions) {
   const list = dialog.querySelector('ul');
   const status = dialog.querySelector('[role="status"]');
 
-  function showList() {
-    editing = undefined;
-    editor.hidden = true;
-    list.hidden = false;
-    list.replaceChildren();
-    status.textContent = temporary ? 'Ghi chú chỉ còn trong phiên này vì trình duyệt chưa lưu được.'
-      : notes.length ? '' : 'Chưa có ghi chú. Bôi chọn một đoạn trong bài để bắt đầu.';
-    for (const note of notes) {
+  function noteGroup(group) {
+    const current = group.path === pathname;
+    const item = document.createElement('li');
+    const heading = document.createElement('h3');
+    const topics = topicPages.find(page => new URL(page.path, site).pathname === group.path);
+    const title = (current && articleTitle) || topics?.title || group.notes.find(note => note.title)?.title;
+    heading.textContent = title || group.path.split('/').at(-1).slice(0, -5).replaceAll('-', ' ');
+    if (!title && group.path.includes('/kien-thuc/')) {
+      void catalogueTitles(site).then(titles => {
+        if (titles.has(group.path)) heading.textContent = titles.get(group.path);
+      });
+    }
+    const entries = document.createElement('ul');
+    item.append(heading, entries);
+
+    for (const note of group.notes) {
       const item = document.createElement('li');
       const quote = document.createElement('blockquote');
       quote.textContent = displayQuote(note.quote);
@@ -163,7 +214,7 @@ export function initReadingNotes(root, pathname, actions) {
         body.textContent = note.text;
         item.append(body);
       }
-      if (!marks.has(note.id)) {
+      if (current && !marks.has(note.id)) {
         const unavailable = document.createElement('p');
         unavailable.textContent = 'Vị trí đoạn trích đã thay đổi.';
         unavailable.className = 'reading-notes-status';
@@ -171,22 +222,44 @@ export function initReadingNotes(root, pathname, actions) {
       }
       const buttons = document.createElement('div');
       buttons.className = 'reading-notes-actions';
-      for (const [action, label] of [['jump', 'Đến đoạn'], ['edit', note.text ? 'Sửa' : 'Thêm ghi chú'], ['remove', 'Xóa']]) {
-        if (action === 'jump' && !marks.has(note.id)) continue;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'header-button';
-        button.dataset.action = action;
-        button.dataset.note = note.id;
-        button.textContent = label;
-        buttons.append(button);
+      if (current) {
+        for (const [action, label] of [['jump', 'Đến đoạn'], ['edit', note.text ? 'Sửa' : 'Thêm ghi chú'], ['remove', 'Xóa']]) {
+          if (action === 'jump' && !marks.has(note.id)) continue;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'header-button';
+          button.dataset.action = action;
+          button.dataset.note = note.id;
+          button.textContent = label;
+          buttons.append(button);
+        }
+      } else {
+        const link = document.createElement('a');
+        const target = new URL(group.path, site);
+        target.hash = `ghi-chu-${encodeURIComponent(note.id)}`;
+        link.className = 'header-button';
+        link.href = target.href;
+        link.textContent = 'Đến đoạn';
+        buttons.append(link);
       }
       item.append(buttons);
-      list.append(item);
+      entries.append(item);
     }
+    return item;
   }
 
-  function save(update) {
+  function showList() {
+    editing = undefined;
+    editor.hidden = true;
+    list.hidden = false;
+    const groups = otherPages(view, site, pathname);
+    if (root && notes.length) groups.unshift({ path: pathname, notes });
+    list.replaceChildren(...groups.map(noteGroup));
+    status.textContent = temporary ? 'Ghi chú chỉ còn trong phiên này vì trình duyệt chưa lưu được.'
+      : groups.length ? '' : 'Chưa có ghi chú. Bôi chọn một đoạn trong bài để bắt đầu.';
+  }
+
+  function save(update, { repaint = true } = {}) {
     load();
     notes = update(notes);
     if (!temporary) {
@@ -196,7 +269,24 @@ export function initReadingNotes(root, pathname, actions) {
         temporary = true;
       }
     }
-    marks = paintNotes(root, notes);
+    if (repaint) marks = paintNotes(root, notes);
+  }
+
+  function persistEdit(value = input.value) {
+    if (!editing) return;
+    const { note, original, persisted } = editing;
+    const text = value.trim() ? value : original ? '' : undefined;
+    if (text === persisted) return;
+
+    save(current => {
+      if (text === undefined) return current.filter(item => item.id !== note.id);
+      if (current.some(item => item.id === note.id)) {
+        return current.map(item => item.id === note.id ? { ...item, text } : item);
+      }
+      return [...current, { ...note, text }];
+    }, { repaint: false });
+    editing.persisted = text;
+    status.textContent = temporary ? 'Trình duyệt chưa lưu được ghi chú trên thiết bị.' : 'Đã tự lưu.';
   }
 
   function showDialog() {
@@ -206,16 +296,23 @@ export function initReadingNotes(root, pathname, actions) {
     }
   }
 
-  function edit(note) {
+  function edit(anchor) {
     selection = undefined;
     toolbar.hidden = true;
     view.getSelection()?.removeAllRanges();
-    editing = note;
+    load();
+    const text = articleText(root).text;
+    const position = locateNote(text, anchor);
+    const original = anchor.id ? notes.find(item => item.id === anchor.id)
+      : notes.find(item => position >= 0 && item.quote === anchor.quote && locateNote(text, item) === position);
+    const note = original ?? { ...anchor, id: anchor.id ?? newId(), title: articleTitle };
+    editing = { note, original, persisted: original?.text };
     editor.querySelector('blockquote').textContent = displayQuote(note.quote);
     input.value = note.text ?? '';
     editor.hidden = false;
     list.hidden = true;
-    status.textContent = '';
+    status.textContent = temporary ? 'Trình duyệt chưa lưu được ghi chú trên thiết bị.'
+      : 'Thay đổi được tự lưu trên trình duyệt này.';
     showDialog();
     input.focus();
   }
@@ -223,7 +320,7 @@ export function initReadingNotes(root, pathname, actions) {
   document.addEventListener('selectionchange', () => {
     const current = view.getSelection();
     const range = current?.rangeCount === 1 && current.getRangeAt(0);
-    selection = range && !dialog.open ? anchorSelection(root, range) : null;
+    selection = root && range && !dialog.open ? anchorSelection(root, range) : null;
     toolbar.hidden = !selection;
     if (!selection) return;
     const bounds = range.getBoundingClientRect();
@@ -247,7 +344,7 @@ export function initReadingNotes(root, pathname, actions) {
     }
     const text = articleText(root).text;
     save(current => current.some(item => item.quote === anchor.quote && locateNote(text, item) === anchor.start)
-      ? current : [...current, { ...anchor, id: newId(), text: '' }]);
+      ? current : [...current, { ...anchor, id: newId(), text: '', title: articleTitle }]);
     if (temporary) {
       showList();
       showDialog();
@@ -258,7 +355,7 @@ export function initReadingNotes(root, pathname, actions) {
     if (selection) edit(selection);
     else { showList(); showDialog(); }
   });
-  root.addEventListener('click', event => {
+  root?.addEventListener('click', event => {
     if (event.target.closest('a') || !view.getSelection()?.isCollapsed) return;
     const mark = event.target.closest('[data-reading-note]');
     const note = mark && notes.find(item => item.id === mark.dataset.readingNote);
@@ -284,42 +381,72 @@ export function initReadingNotes(root, pathname, actions) {
       (list.querySelector('button') ?? dialog.querySelector('header button')).focus();
     }
   });
+  editor.addEventListener('input', () => persistEdit());
   editor.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value.trim();
     if (!text || !editing) return;
-    const currentText = articleText(root).text;
-    const position = locateNote(currentText, editing);
-    save(current => {
-      const existing = editing.id ?? current.find(item => position >= 0 && item.quote === editing.quote
-        && locateNote(currentText, item) === position)?.id;
-      return existing && current.some(item => item.id === existing)
-        ? current.map(item => item.id === existing ? { ...item, text } : item)
-        : [...current, { ...editing, text, id: existing ?? newId() }];
-    });
+    persistEdit(text);
+    marks = paintNotes(root, notes);
     showList();
     list.querySelector('button')?.focus();
   });
   editor.querySelector('[data-cancel-note]').addEventListener('click', () => {
+    if (editing && editing.persisted !== editing.original?.text) {
+      const { note, original, persisted } = editing;
+      save(current => {
+        const saved = current.find(item => item.id === note.id);
+        if (saved?.text !== persisted) return current;
+        if (!original) return current.filter(item => item.id !== note.id);
+        return current.map(item => item.id === note.id ? original : item);
+      });
+    }
     showList();
     dialog.querySelector('header button').focus();
   });
   dialog.addEventListener('close', () => {
-    restoreFocus?.focus({ preventScroll: true });
+    if (editing) {
+      persistEdit();
+      marks = paintNotes(root, notes);
+      showList();
+    }
+    if (restoreFocus) (restoreFocus.isConnected ? restoreFocus : trigger).focus({ preventScroll: true });
     restoreFocus = undefined;
   });
 
   function refresh() {
     load();
-    marks = paintNotes(root, notes);
+    if (root) marks = paintNotes(root, notes);
     if (dialog.open && editor.hidden) showList();
   }
 
-  view.addEventListener('storage', event => { if (event.key === key || event.key === null) refresh(); }, { signal });
+  function followNoteLink() {
+    if (!root || view.location.pathname !== pathname) return;
+    const prefix = '#ghi-chu-';
+    if (!view.location.hash.startsWith(prefix)) return;
+    const note = notes.find(item => encodeURIComponent(item.id) === view.location.hash.slice(prefix.length));
+    const mark = note && marks.get(note.id);
+    if (!mark) return;
+    mark.tabIndex = -1;
+    mark.focus({ preventScroll: true });
+    mark.scrollIntoView({ block: 'center' });
+  }
+
+  view.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) refresh();
+    else if (event.key?.startsWith(storagePrefix) && dialog.open && editor.hidden) showList();
+  }, { signal });
   view.addEventListener('pageshow', event => { if (event.persisted) refresh(); }, { signal });
+  view.addEventListener('pagehide', () => persistEdit(), { signal });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persistEdit(); }, { signal });
   refresh();
+  if (root && view.location.pathname === pathname) {
+    view.addEventListener('hashchange', followNoteLink, { signal });
+    if (view.location.hash.startsWith('#ghi-chu-')) view.requestAnimationFrame(followNoteLink);
+  }
 
   return () => {
+    persistEdit();
     controller.abort();
     trigger.remove();
     toolbar.remove();

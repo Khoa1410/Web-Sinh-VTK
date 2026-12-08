@@ -92,26 +92,31 @@ export function initSearchTarget() {
   showTarget();
 }
 
-const article = globalThis.document?.querySelector('.article-document');
-if (article) {
+if (globalThis.document) {
+  const article = document.querySelector('.article-document');
   const site = new URL('../../', import.meta.url);
-  const path = new URL(document.URL).pathname.slice(site.pathname.length);
-  const lesson = /^(?:bai-viet|kien-thuc)\/(?!index\.html$)([\w-]+)\.html$/u.exec(path);
-  linkKnowledgeTerms(article);
-  initArticleToc(article);
-  initSearchTarget();
+  const pathname = new URL(document.URL).pathname;
+  const path = pathname.slice(site.pathname.length);
+  const lesson = article && /^(?:bai-viet|kien-thuc)\/(?!index\.html$)([\w-]+)\.html$/u.exec(path);
+  if (article) {
+    linkKnowledgeTerms(article);
+    initArticleToc(article);
+    initSearchTarget();
+  }
+
+  let compare = document.querySelector('body > .compare-shortcut');
   if (lesson) {
-    const actions = document.createElement('div');
-    actions.className = 'reading-shortcuts';
-    const link = document.createElement('a');
+    compare = document.createElement('a');
     const destination = new URL('so-sanh.html', site);
     destination.searchParams.set('trai', lesson[1]);
-    link.className = 'compare-shortcut';
-    link.href = destination.href;
-    link.setAttribute('aria-label', 'So sánh bài đang đọc');
-    link.textContent = 'So sánh';
-    document.body.append(actions);
-    initReadingNotes(article, new URL(document.URL).pathname, actions);
-    actions.append(link);
+    compare.className = 'compare-shortcut';
+    compare.href = destination.href;
+    compare.setAttribute('aria-label', 'So sánh bài đang đọc');
+    compare.textContent = 'So sánh';
   }
+  const actions = document.createElement('div');
+  actions.className = 'reading-shortcuts';
+  document.body.append(actions);
+  initReadingNotes(lesson ? article : null, lesson ? pathname : null, actions, site);
+  if (compare) actions.append(compare);
 }
