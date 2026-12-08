@@ -1,5 +1,6 @@
 import { initArticleToc } from './article-toc.js';
 import { linkKnowledgeTerms } from './knowledge-links.js';
+import { initReadingNotes } from './reading-notes.js';
 
 const textBlock = 'h1,h2,h3,h4,h5,h6,p,li,th,td,figcaption,dt,dd,blockquote';
 const excluded = '[hidden],[aria-hidden="true"],.visually-hidden,form,script,style,noscript,.article-toc,#search-results,#support-chat';
@@ -93,7 +94,24 @@ export function initSearchTarget() {
 
 const article = globalThis.document?.querySelector('.article-document');
 if (article) {
+  const site = new URL('../../', import.meta.url);
+  const path = new URL(document.URL).pathname.slice(site.pathname.length);
+  const lesson = /^(?:bai-viet|kien-thuc)\/(?!index\.html$)([\w-]+)\.html$/u.exec(path);
   linkKnowledgeTerms(article);
   initArticleToc(article);
   initSearchTarget();
+  if (lesson) {
+    const actions = document.createElement('div');
+    actions.className = 'reading-shortcuts';
+    const link = document.createElement('a');
+    const destination = new URL('so-sanh.html', site);
+    destination.searchParams.set('trai', lesson[1]);
+    link.className = 'compare-shortcut';
+    link.href = destination.href;
+    link.setAttribute('aria-label', 'So sánh bài đang đọc');
+    link.textContent = 'So sánh';
+    document.body.append(actions);
+    initReadingNotes(article, new URL(document.URL).pathname, actions);
+    actions.append(link);
+  }
 }

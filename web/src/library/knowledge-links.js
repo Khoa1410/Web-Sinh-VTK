@@ -49,9 +49,8 @@ const termPattern = new RegExp('(?<!' + word + ')(?:' + alternatives.join('|') +
 const textBlock = 'h1,h2,h3,h4,h5,h6,p,li,th,td,dt,dd,figcaption,blockquote';
 const excluded = 'a,button,form,nav,pre,code,[hidden],[aria-hidden="true"],#search-results';
 
-export function linkKnowledgeTerms(root) {
+export function linkKnowledgeTerms(root, currentPath = new URL(root.ownerDocument.URL).pathname) {
   const doc = root.ownerDocument;
-  const currentPath = new URL(doc.URL).pathname;
   const walker = doc.createTreeWalker(root, doc.defaultView.NodeFilter.SHOW_TEXT);
   const nodes = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

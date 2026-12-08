@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18352c">
+  <title>So sánh bài đọc · Sinh học VTK</title>
+  <script src="./src/reading-settings.js"></script>
+  <link rel="stylesheet" href="./src/styles/base.css">
+  <link rel="stylesheet" href="./src/styles/article.css">
+  <link rel="stylesheet" href="./src/styles/compare.css">
+  <script type="module" src="./src/navigation.js" blocking="render"></script>
+  <script type="module" src="./src/compare.js"></script>
+</head>
+<body class="compare-page">
+  <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
+  <header class="site-header compare-header">
+    <div class="container compare-header-inner">
+      <a href="./index.html" class="site-logo" aria-label="Trang chủ">
+        <img src="./images/logo.svg" width="48" height="48" alt="">
+      </a>
+      <h1>So sánh</h1>
+    </div>
+  </header>
+
+  <main class="compare container" id="noi-dung" tabindex="-1">
+    <p class="compare-status" data-compare-status role="status" hidden></p>
+    <div class="compare-grid">
+      <section class="compare-pane" id="compare-left" aria-label="Bài đọc thứ nhất">
+        <div class="compare-tools">
+          <label for="compare-choice-left" class="visually-hidden">Chọn bài đọc thứ nhất</label>
+          <select id="compare-choice-left" disabled><option>Đang tải danh sách…</option></select>
+          <a class="header-button compare-original" aria-label="Mở bài gốc thứ nhất" title="Mở bài gốc" hidden>Mở</a>
+        </div>
+        <div class="article-document compare-reading" id="compare-reading-left" tabindex="0" role="region" aria-label="Nội dung bài thứ nhất"></div>
+      </section>
+      <section class="compare-pane" id="compare-right" aria-label="Bài đọc thứ hai">
+        <div class="compare-tools">
+          <label for="compare-choice-right" class="visually-hidden">Chọn bài đọc thứ hai</label>
+          <select id="compare-choice-right" disabled><option>Đang tải danh sách…</option></select>
+          <a class="header-button compare-original" aria-label="Mở bài gốc thứ hai" title="Mở bài gốc" hidden>Mở</a>
+        </div>
+        <div class="article-document compare-reading" id="compare-reading-right" tabindex="0" role="region" aria-label="Nội dung bài thứ hai"></div>
+      </section>
+    </div>
+    <noscript><p>Bật JavaScript để tải hai bài vào khung so sánh.</p></noscript>
+  </main>
+</body>
+</html>

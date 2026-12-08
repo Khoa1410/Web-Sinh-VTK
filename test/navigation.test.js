@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { initNavigation, pageDirection } from '../web/src/navigation.js';
+import { initCompare } from '../web/src/compare.js';
 import { initArticleToc } from '../web/src/library/article-toc.js';
 import { readSearchBlocks } from '../web/src/library/search-target.js';
 
@@ -40,6 +41,56 @@ test('registers the navigation script before the first render on every page', as
     assert(entry, page);
     assert.equal(new URL(entry[1], url).href, new URL('src/navigation.js', root).href, page);
   }
+});
+
+test('compares two actual lessons and keeps selections and scroll positions independent', async t => {
+  const root = new URL('../web/', import.meta.url);
+  const source = await readFile(new URL('so-sanh.html', root), 'utf8');
+  const { window: view } = new JSDOM(source, { url: new URL('so-sanh.html?trai=rna&phai=dna', site) });
+  t.after(() => view.close());
+  const { document } = view;
+
+  const originals = { DOMParser: globalThis.DOMParser, fetch: globalThis.fetch };
+  t.after(() => Object.assign(globalThis, originals));
+  globalThis.DOMParser = view.DOMParser;
+  const requests = [];
+  let releaseEnzyme;
+  const enzyme = new Promise(resolve => { releaseEnzyme = resolve; });
+  globalThis.fetch = async path => {
+    requests.push(path);
+    if (path === './kien-thuc/enzyme.html') await enzyme;
+    return new Response(await readFile(new URL(path, root), 'utf8'));
+  };
+
+  await initCompare(document);
+  assert.deepEqual(requests, ['./kien-thuc/index.html', './kien-thuc/rna.html', './kien-thuc/dna.html']);
+  const readings = [...document.querySelectorAll('.compare-reading')];
+  const panels = [...document.querySelectorAll('.compare-pane')];
+  const left = document.getElementById('compare-choice-left');
+  const right = document.getElementById('compare-choice-right');
+  assert.deepEqual(readings.map(reading => reading.querySelector('h1').textContent), ['RNA', 'DNA']);
+  assert.equal(left.options.length, 15);
+  assert(left.querySelector('option[value="dna"]').disabled);
+  assert(right.querySelector('option[value="rna"]').disabled);
+  assert(document.getElementById('compare-reading-left-sources-title'));
+  assert(document.getElementById('compare-reading-right-sources-title'));
+  const crosslink = readings[1].querySelector('.article-crosslink');
+  assert.equal(crosslink.href, new URL('bai-viet/y-nghia-phien-ma-nguoc.html#y-nghia-cua-cdna', site).href);
+
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, false]);
+  readings[1].scrollTop = 120;
+
+  const choose = value => { left.value = value; left.dispatchEvent(new view.Event('change')); };
+  choose('enzyme');
+  choose('primer');
+  for (let i = 0; !readings[0].querySelector('h1') && i < 50; i++) await delay(5);
+  assert.equal(readings[0].querySelector('h1').textContent, 'Primer');
+  releaseEnzyme();
+  await delay(20);
+  assert.equal(readings[0].querySelector('h1').textContent, 'Primer');
+  assert.equal(readings[1].querySelector('h1').textContent, 'DNA');
+  assert.equal(readings[1].scrollTop, 120);
+  assert.equal(new URL(document.URL).search, '?trai=primer&phai=dna');
 });
 
 test('builds the article outline, updates the active link and leaves search positions intact', async t => {
